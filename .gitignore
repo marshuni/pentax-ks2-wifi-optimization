@@ -1,0 +1,71 @@
+# Proprietary firmware, device dumps and raw captures
+/firmware/
+/captures/
+/dumps/
+*.pcap
+*.pcapng
+*.cap
+*.bin
+*.rom
+*.img
+*.dump
+*.raw
+*.dng
+*.DNG
+*.JPG
+*.jpg
+*.jpeg
+*.JPEG
+
+# Raw device-specific experiment data
+/data/raw/
+wifi_scan.txt
+station_dump*.txt
+
+# Reverse engineering tool databases
+*.gpr
+*.rep/
+*.gzf
+*.gdt
+*.idb
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.bndb
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / builds
+node_modules/
+build/
+dist/
+*.o
+*.elf
+*.map
+*.hex
+*.log
+
+# Local secrets and configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.local
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
