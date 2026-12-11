@@ -1,5 +1,5 @@
 ; K-S2 1.20, compiled to CRLF by build_cards.py.
-; Probe is the source default. The apply card changes only this mode.
+; Probe is the source default. The builder sets apply mode and the target.
 apply=0
 status=10
 attempt=0

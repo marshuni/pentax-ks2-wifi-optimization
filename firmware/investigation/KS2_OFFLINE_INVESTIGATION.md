@@ -2,7 +2,7 @@
 
 调查日期为 2026-12-11。静态分析基准为 K-S2 1.20。历史抓包由采集者确认为 1.10，用作性能线索。本轮定位了照片读取与 HTTP 发送的交接、主机 TCP 发送队列，以及 Marvell SDIO 驱动的发送回压，并确认 1.20 TCP socket 的默认发送队列上限为 **8 KiB**。现有证据尚不足以把 **8,688 B 突发与约 24 ms 等待**归因到其中一层。
 
-后续静态分析已确认默认值会在握手时按有效 MSS 向上取整，并恢复了 ACK 回收与 48 KiB 网络池。见 [TCP 发送队列与内存分配](KS2_TCP_SEND_QUEUE.md) 和 [最小补丁方案](KS2_MINIMAL_PATCH_PLAN.md)。
+后续静态分析已确认默认值会在握手时按有效 MSS 向上取整，并恢复了 ACK 回收与 48 KiB 网络池。见 [TCP 发送队列与内存分配](KS2_TCP_SEND_QUEUE.md) 和 [最小补丁方案](../../patches/ks2-sndbuf/docs/KS2_MINIMAL_PATCH_PLAN.md)。
 
 ## 社区资料与样本
 
@@ -15,7 +15,7 @@
 
 ## 抓包复算
 
-[复算脚本](../scripts/analyze_download.py) 使用 Python 标准库解析经典 Ethernet PCAP，重组服务端 TCP 序列范围，核查 HTTP 正文并输出脱敏的 [统计 JSON](../analysis/wifi-analysis/offline-download.json)。
+[复算脚本](../../analysis/tools/analyze_download.py) 使用 Python 标准库解析经典 Ethernet PCAP，重组服务端 TCP 序列范围，核查 HTTP 正文并输出脱敏的 [统计 JSON](../../analysis/experiments/ks2-v110-jpeg/offline-download.json)。
 
 - 4,265 条 TCP 记录，连接持续 24.845681 s。HTTP 返回 200，正文 8,582,757 B，与 `Content-Length` 一致。计入 231 B 响应头，TCP 唯一载荷为 8,582,988 B。按服务端首尾有载荷记录间隔计算，正文吞吐约 346.53 KB/s。独立的 10 次 curl 基线为 331.77 KB/s，样本变异系数 4.27%。
 - 双方 MSS 均为 1,460 B，协商使用 Timestamp。典型单段载荷为 1,448 B，抓包也有不少记录恰为它的倍数，其中 210 条记录长度为 8,688 B。相机 SYN-ACK 字段通告接收窗口 8,688 B，缩放为 0。客户端数据期通告窗口完整范围为 34–63 KiB，最常见为 41、38、37 KiB。较大的值出现在传输初期，补充了原报告的稳定阶段口径。
@@ -31,7 +31,7 @@
 
 ## 容器与地址映射
 
-输入是本地 `firmware/fwdc225b.bin`，大小 18,880,016 B，SHA-256 为 `2cc8ad7717413cf44f310d695f379c04c8db0998d48ec3d828a50c128891ca52`。全文件小端 32 位累加和模 2³² 为 0。解析脚本及 Ghidra 工程均使用此输入派生的镜像。
+输入是本地 `firmware/local/fwdc225b.bin`，大小 18,880,016 B，SHA-256 为 `2cc8ad7717413cf44f310d695f379c04c8db0998d48ec3d828a50c128891ca52`。全文件小端 32 位累加和模 2³² 为 0。解析脚本及 Ghidra 工程均使用此输入派生的镜像。
 
 | 区域 | 容器或解包范围，左闭右开 | 核对结果 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 | 辅助 ARM 区域 | 容器 `0x780200–0x800200` | 512 KiB，字节和 `0x7fdb3e` 与容器头一致。内部有 REALOS/ARM 和独立版本 `0.30.00.00`，具体职责待进一步定位 |
 | 资源区和容器尾 | 资源从 `0x800200` 至最后一项末端 `0xcf0754`，容器尾从 `0x1201600` 起 | 74 项，目录及哈希已导出。可确认的 `WifiInfo.bin` 与 `WLan.bin` 分别为 192 B、4 B。尚未定位并验证可独立加载的无线芯片镜像 |
 
-[解包脚本](../scripts/unpack_ks2.py) 保留每块的容器输入范围和输出范围、资源原名与 SHA-256，并提取辅助区。使用 GitHub 文件对象 ID `8fb94d401fe3267665c672c2e94454f3c4679d85` 对应的 pfwtool `index.js` 独立复核，主镜像逐字节一致，74 项资源名称、偏移和长度均一致。复核运行原解码和目录代码，在临时副本中略过其未安装的 `mkdirp` 依赖，资源提取由本项目脚本执行。
+[解包脚本](../tools/unpack_ks2.py) 保留每块的容器输入范围和输出范围、资源原名与 SHA-256，并提取辅助区。使用 GitHub 文件对象 ID `8fb94d401fe3267665c672c2e94454f3c4679d85` 对应的 pfwtool `index.js` 独立复核，主镜像逐字节一致，74 项资源名称、偏移和长度均一致。复核运行原解码和目录代码，在临时副本中略过其未安装的 `mkdirp` 依赖，资源提取由本项目脚本执行。
 
 Ghidra 使用 `ARM:LE:32:v7`，原始二进制内存块映射到 `0x40000000`。本文网络代码均在解包偏移 `0x200000` 之后。地址等于解包偏移加 `0x40000000`，压缩块的原始位置可通过本地 `layout.json` 回溯。这个映射由多组绝对数据指针互相印证，例如 `0x40383748` 指向路由表头 `0x40d0bdf4`，`0x40d0bdf8` 指向 `0x40b1f734` 的路径字符串，路由项内的回调皆落在可连续反汇编的 ARM 代码。镜像启动代码包含 ARM 与 Thumb 状态切换，多个网络组件的日志明确写有 `DspCore`。这里的 `DspCore` 是固件角色名，具体 SoC 型号和完整运行时内存图仍待核实。
 
@@ -74,25 +74,25 @@ Ghidra 使用 `ARM:LE:32:v7`，原始二进制内存块映射到 `0x40000000`。
 从仓库根目录运行。下列命令生成的固件、工程、日志和完整函数导出都在本地忽略目录。
 
 ```bash
-python3 scripts/analyze_download.py analysis/wifi-analysis/pentax_jpg.pcap \
-  --throughput-csv analysis/wifi-analysis/throughput.csv
-python3 scripts/unpack_ks2.py firmware/fwdc225b.bin firmware/derived --extract-resources
+python3 analysis/tools/analyze_download.py analysis/experiments/ks2-v110-jpeg/local/pentax_jpg.pcap \
+  --throughput-csv analysis/experiments/ks2-v110-jpeg/throughput.csv
+python3 firmware/tools/unpack_ks2.py firmware/local/fwdc225b.bin firmware/local/derived --extract-resources
 
-export XDG_CONFIG_HOME="$PWD/firmware/ghidra/settings"
-export XDG_CACHE_HOME="$PWD/firmware/ghidra/cache"
+export XDG_CONFIG_HOME="$PWD/firmware/local/ghidra/settings"
+export XDG_CACHE_HOME="$PWD/firmware/local/ghidra/cache"
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 "$HOME/Applications/ghidra_12.1.3_PUBLIC/support/analyzeHeadless" \
-  "$PWD/firmware/ghidra" KS2Network -import "$PWD/firmware/derived/main.bin" \
+  "$PWD/firmware/local/ghidra" KS2Network -import "$PWD/firmware/local/derived/main.bin" \
   -loader BinaryLoader -loader-baseAddr 0x40000000 -processor ARM:LE:32:v7 \
-  -noanalysis -scriptPath "$PWD/scripts" \
-  -postScript TraceKs2.java "$PWD/firmware/derived/ks2-network.txt" 1 \
+  -noanalysis -scriptPath "$PWD/firmware/tools" \
+  -postScript TraceKs2.java "$PWD/firmware/local/derived/ks2-network.txt" 1 \
   0x403477c8 0x40381f08 0x40381f78 0x4038220c 0x4032d24c 0x4032cf7c \
   0x4032ca74 0x40347720 0x4088de60 0x408900d4 0x40894d0c 0x40898360 \
   0x4044e85c 0x4063a2dc 0x40639d70 0x405e04d8 0x4034801c 0x4038e538 0x403e39cc \
   0x403bde14 0x4038e49c 0x403dd734 0x403df1f0 0x403df034 0x403deaf4 0x404244d0 \
-  -log "$PWD/firmware/ghidra/network.log"
+  -log "$PWD/firmware/local/ghidra/network.log"
 ```
 
-拉起 Ghidra 12.1.3 GUI，打开 `firmware/ghidra/KS2Network.gpr` 的 `main.bin`。自行导入时选择 **Raw Binary**，语言使用 **ARM:LE:32:v7**，在 **Options** 的 **Base Address** 填 `0x40000000`。可先跳过全镜像自动分析，用 **G** 跳到上述地址，对已验证的代码用 **D** 反汇编、**F** 创建函数。
+拉起 Ghidra 12.1.3 GUI，打开 `firmware/local/ghidra/KS2Network.gpr` 的 `main.bin`。自行导入时选择 **Raw Binary**，语言使用 **ARM:LE:32:v7**，在 **Options** 的 **Base Address** 填 `0x40000000`。可先跳过全镜像自动分析，用 **G** 跳到上述地址，对已验证的代码用 **D** 反汇编、**F** 创建函数。
 
 从 `0x40b1f734` 的字符串或 `0x40d0bdf8` 路由项开始。若 Raw Binary 没有自动建立数据引用，先将路由项首字和 `0x40d0be04` 分别按 32 位指针定义，再查看字符串和回调的交叉引用。到 `0x40381f78` 检查照片模式，到 `0x405e04d8` 与 `0x40898360` 检查默认队列上限与使用点，再到 `0x403dd734` 和 `0x403deaf4` 对照发送等待和释放。可从 Decompiler 跳到对应指令核查字段和分支，尤其是间接调用以及混合 ARM/Thumb 代码。若 `KS2Network` 工程已存在，复跑时使用新的项目名，或者对现有工程使用 `-process main.bin` 并去掉导入和加载器参数。

@@ -1,0 +1,68 @@
+{
+  "started_at_utc": "2026-12-11T07:00:15.424542+00:00",
+  "url": "http://192.168.0.1/v1/photos/100_1206/IMGP9496.DNG",
+  "requested_runs": 5,
+  "delay_s": 2,
+  "timeout_s": 120,
+  "complete": true,
+  "runs": [
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 69.136676,
+      "bytes_per_sec": 312006.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 1
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 65.795301,
+      "bytes_per_sec": 327851.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 2
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 65.65354,
+      "bytes_per_sec": 328558.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 3
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 65.483258,
+      "bytes_per_sec": 329413.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 4
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 67.388275,
+      "bytes_per_sec": 320101.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 5
+    }
+  ],
+  "summary": {
+    "bytes": 21571059,
+    "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+    "mean_bytes_per_sec": 323585.8,
+    "median_bytes_per_sec": 327851.0,
+    "min_bytes_per_sec": 312006.0,
+    "max_bytes_per_sec": 329413.0
+  }
+}

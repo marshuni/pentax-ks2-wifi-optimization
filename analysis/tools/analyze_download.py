@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure one captured IPv4 HTTP download without emitting payload or identifiers."""
+"""Measure captured IPv4 HTTP downloads without emitting payload or network addresses."""
 
 import argparse
 import bisect
@@ -116,7 +116,7 @@ def summarize_ms(values):
             "min": round(min(values) / 1e6, 3), "max": round(max(values) / 1e6, 3)}
 
 
-def bursts(segments, ack_ends, ack_times, threshold_ms):
+def bursts(segments, ack_ends, ack_times, threshold_ms, full_histogram=False):
     groups = []
     for entry in segments:
         if not groups or entry[0] - groups[-1][-1][0] > threshold_ms * 1e6:
@@ -132,11 +132,14 @@ def bursts(segments, ack_ends, ack_times, threshold_ms):
         index = bisect.bisect_left(ack_ends, max(segment[1] for segment in group))
         if index < len(ack_times) and last_time <= ack_times[index] < first_next:
             waits_after_ack.append(first_next - ack_times[index])
-    return {"groups": len(groups), "groups_8688": sizes[8688],
-            "common_sizes_bytes": sizes.most_common(6),
-            "start_interval_ms": summarize_ms([b[0][0] - a[0][0] for a, b in zip(groups, groups[1:])]),
-            "between_groups_ms": summarize_ms(gaps),
-            "group_ack_to_next_group_ms": summarize_ms(waits_after_ack)}
+    result = {"groups": len(groups), "groups_8688": sizes[8688],
+              "common_sizes_bytes": sizes.most_common(6),
+              "start_interval_ms": summarize_ms([b[0][0] - a[0][0] for a, b in zip(groups, groups[1:])]),
+              "between_groups_ms": summarize_ms(gaps),
+              "group_ack_to_next_group_ms": summarize_ms(waits_after_ack)}
+    if full_histogram:
+        result["size_histogram_bytes"] = sorted(sizes.items())
+    return result
 
 
 def measure(data, server, client_port):
@@ -157,6 +160,11 @@ def measure(data, server, client_port):
     client_syn = incoming_syn[0]
     packets = [p for p in packets if p.time_ns >= client_syn.time_ns
                and client_syn.sender in (p.sender, p.receiver)]
+    result = measure_connection(packets, server, client_syn)
+    return {"capture_sha256": hashlib.sha256(data).hexdigest(), **result}
+
+
+def measure_connection(packets, server, client_syn, include_body_hash=False):
     server_syn = next((p for p in packets if p.sender == server and p.flags & 0x12 == 0x12), None)
     if server_syn is None or relative(server_syn.ack, client_syn.seq) != 1:
         raise ValueError("missing matching server SYN-ACK")
@@ -212,23 +220,85 @@ def measure(data, server, client_port):
         index = bisect.bisect_left(ack_ends, end)
         if index < len(ack_times) and ack_times[index] >= time_ns:
             delays.append(ack_times[index] - time_ns)
+    stats = {
+        "flow_records": len(packets),
+        "flow_duration_s": (packets[-1].time_ns - packets[0].time_ns) / 1e9,
+        "server_data_duration_s": (segments[-1][0] - segments[0][0]) / 1e9,
+        "client_syn": client_options,
+        "server_syn_ack": server_options,
+        "client_window_during_data_bytes": [min(windows), max(windows)] if windows else None,
+        "client_common_windows_during_data_bytes": Counter(windows).most_common(4),
+        "server_payload_segments": len(segments),
+        "server_payload_sizes_bytes": payload_sizes.most_common(8),
+        "server_unique_tcp_payload_bytes": latest,
+        "server_overlap_bytes": overlap,
+        "server_overlap_segments": overlap_segments,
+        "max_observed_in_flight_span_bytes": max_flight,
+        "http_status": int(header_lines[0].split()[1]),
+        "http_content_length": content_length,
+        "http_header_bytes": len(headers) + len(separator),
+        "http_body_bytes": len(body),
+        "http_body_complete": len(body) == content_length,
+        "http_body_bytes_per_s_during_server_data": round(
+            len(body) * 1e9 / (segments[-1][0] - segments[0][0]), 2
+        ) if segments[-1][0] > segments[0][0] else None,
+        "data_to_cumulative_ack_ms": summarize_ms(delays),
+        "bursts_by_gap_ms": {
+            gap: bursts(segments, ack_ends, ack_times, gap, full_histogram=include_body_hash)
+            for gap in (2, 5, 10)
+        },
+    }
+    if include_body_hash:
+        stats["http_body_sha256"] = hashlib.sha256(body).hexdigest()
+    return stats
+
+
+def group_connections(data, server):
+    connections = []
+    active = {}
+    for packet in read_pcap(data):
+        if packet.receiver == server:
+            client = packet.sender
+            if packet.flags & 0x12 == 2:
+                previous = active.get(client)
+                if previous is None or previous[0].seq != packet.seq:
+                    active[client] = []
+                    connections.append(active[client])
+        elif packet.sender == server:
+            client = packet.receiver
+        else:
+            continue
+
+        if client in active:
+            active[client].append(packet)
+    return sorted(connections, key=lambda packets: packets[0].time_ns)
+
+
+def measure_all(data, server, benchmark):
+    if not isinstance(benchmark, dict) or benchmark.get("complete") is not True:
+        raise ValueError("expected a completed benchmark JSON")
+    rows = benchmark.get("runs")
+    if not isinstance(rows, list) or not rows or len(rows) != benchmark.get("requested_runs"):
+        raise ValueError("benchmark run count does not match requested_runs")
+
+    connections = group_connections(data, server)
+    if len(connections) != len(rows):
+        raise ValueError(f"expected {len(rows)} TCP connections, found {len(connections)}")
+    runs = []
+    for run, (packets, row) in enumerate(zip(connections, rows), start=1):
+        try:
+            stats = measure_connection(packets, server, packets[0], include_body_hash=True)
+        except ValueError as error:
+            raise ValueError(f"run {run}: {error}") from error
+        if (not isinstance(row, dict) or row.get("run") != run or row.get("curl_exit") != 0
+                or row.get("http_status") != 200 or stats["http_status"] != 200
+                or not stats["http_body_complete"] or not stats["http_body_bytes"]
+                or stats["http_body_bytes"] != row.get("bytes")
+                or stats["http_body_sha256"] != row.get("sha256")):
+            raise ValueError(f"run {run}: captured HTTP response does not match the benchmark")
+        runs.append({"run": run, **stats})
     return {"capture_sha256": hashlib.sha256(data).hexdigest(),
-            "flow_records": len(packets), "flow_duration_s": (packets[-1].time_ns - packets[0].time_ns) / 1e9,
-            "server_data_duration_s": (segments[-1][0] - segments[0][0]) / 1e9,
-            "client_syn": client_options, "server_syn_ack": server_options,
-            "client_window_during_data_bytes": [min(windows), max(windows)] if windows else None,
-            "client_common_windows_during_data_bytes": Counter(windows).most_common(4),
-            "server_payload_segments": len(segments), "server_payload_sizes_bytes": payload_sizes.most_common(8),
-            "server_unique_tcp_payload_bytes": latest, "server_overlap_bytes": overlap,
-            "server_overlap_segments": overlap_segments, "max_observed_in_flight_span_bytes": max_flight,
-            "http_status": int(header_lines[0].split()[1]), "http_content_length": content_length,
-            "http_header_bytes": len(headers) + len(separator), "http_body_bytes": len(body),
-            "http_body_complete": len(body) == content_length,
-            "http_body_bytes_per_s_during_server_data": round(
-                len(body) * 1e9 / (segments[-1][0] - segments[0][0]), 2)
-            if segments[-1][0] > segments[0][0] else None,
-            "data_to_cumulative_ack_ms": summarize_ms(delays),
-            "bursts_by_gap_ms": {gap: bursts(segments, ack_ends, ack_times, gap) for gap in (2, 5, 10)}}
+            "connection_count": len(runs), "runs": runs}
 
 
 def csv_summary(path):
@@ -247,12 +317,28 @@ def main():
     parser.add_argument("pcap", type=Path)
     parser.add_argument("--server", type=ipaddress.IPv4Address, default="192.168.0.1")
     parser.add_argument("--port", type=int, default=80)
-    parser.add_argument("--client-port", type=int)
+    flow_options = parser.add_mutually_exclusive_group()
+    flow_options.add_argument("--client-port", type=int)
+    flow_options.add_argument("--all-flows", action="store_true",
+                              help="validate all captured downloads against a benchmark JSON")
+    parser.add_argument("--benchmark", type=Path, help="benchmark JSON for --all-flows")
     parser.add_argument("--throughput-csv", type=Path)
     args = parser.parse_args()
-    result = measure(args.pcap.read_bytes(), (args.server.packed, args.port), args.client_port)
-    if args.throughput_csv:
-        result["throughput_csv"] = csv_summary(args.throughput_csv)
+    if args.all_flows != (args.benchmark is not None):
+        parser.error("--all-flows and --benchmark must be supplied together")
+    if args.all_flows and args.throughput_csv:
+        parser.error("--throughput-csv is for single-flow analysis")
+    try:
+        data = args.pcap.read_bytes()
+        server = (args.server.packed, args.port)
+        if args.all_flows:
+            result = measure_all(data, server, json.loads(args.benchmark.read_text(encoding="utf-8")))
+        else:
+            result = measure(data, server, args.client_port)
+            if args.throughput_csv:
+                result["throughput_csv"] = csv_summary(args.throughput_csv)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     print(json.dumps(result, indent=2))
 
 

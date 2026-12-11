@@ -6,9 +6,10 @@ import hashlib
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
-PROJECT = Path(__file__).resolve().parents[2]
-SOURCE = Path(__file__).with_name("startup.ttl")
-REFERENCE = PROJECT / "references" / "pentax-ks2-filter-script"
+PATCH_DIR = Path(__file__).resolve().parent
+SOURCE = PATCH_DIR / "startup.ttl"
+LOCAL = PATCH_DIR / "local"
+REFERENCE = LOCAL / "references" / "pentax-ks2-filter-script"
 KEY_SHA256 = "0d622b3b4e26b183a0434f876f33cf56787c9b37c9b05e850f4be4a15c8ccf2d"
 MODEL_FILE = "00077860.551"
 
@@ -23,30 +24,56 @@ def write_card(path, files):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--size-kib", type=int, choices=(12, 16), default=12,
+                        help="listener send queue target in KiB (default: 12)")
     parser.add_argument("--reference", type=Path, default=REFERENCE,
                         help="directory containing the owner's reference trigger files")
-    parser.add_argument("--out", type=Path, default=PROJECT / "firmware" / "ks2-sndbuf")
+    parser.add_argument("--out", type=Path,
+                        help="output directory (default: local/artifacts/<size>kib beside the builder)")
     args = parser.parse_args()
-    key = (args.reference / "DEVELOP.MOD").read_bytes()
+    try:
+        key = (args.reference / "DEVELOP.MOD").read_bytes()
+        enable = (args.reference / MODEL_FILE).read_bytes()
+    except OSError as error:
+        parser.error(f"cannot read reference trigger files: {error}")
     if hashlib.sha256(key).hexdigest() != KEY_SHA256:
         parser.error("DEVELOP.MOD differs from the inspected K-S2 reference")
-    enable = (args.reference / MODEL_FILE).read_bytes()
     if enable != b"[SCRIPT_EN_MODE EN]\r\n":
         parser.error("the reference trigger must contain only SCRIPT_EN_MODE EN")
     source = SOURCE.read_text(encoding="ascii")
-    if source.count("\napply=0\n") != 1:
-        parser.error("expected a single probe-default mode selector in startup.ttl")
+    target = args.size_kib * 1024
+    apply = source
+    for old, new in (
+        ("\napply=0\n", "\napply=1\n"),
+        ("'SYS_reg set %d 4 12288' target", f"'SYS_reg set %d 4 {target}' target"),
+        ("\nif observed<>12288 goto report\n", f"\nif observed<>{target} goto report\n"),
+    ):
+        if apply.count(old) != 1:
+            parser.error(f"expected exactly one TTL template line containing {old.strip()!r}")
+        apply = apply.replace(old, new, 1)
 
-    args.out.mkdir(parents=True, exist_ok=True)
-    for mode in ("probe", "apply"):
-        script = source if mode == "probe" else source.replace("\napply=0\n", "\napply=1\n")
+    out = args.out or LOCAL / "artifacts" / f"{args.size_kib}kib"
+    out.mkdir(parents=True, exist_ok=True)
+    produced = []
+    for mode, script in (("probe", source), ("apply", apply)):
+        payload = script.replace("\n", "\r\n").encode("ascii")
         files = {"DEVELOP.MOD": key, MODEL_FILE: enable, "script/": b"",
-                 "script/KS2TCP/": b"", "script/startup.ttl": script.replace("\n", "\r\n").encode("ascii")}
-        write_card(args.out / f"ks2-v120-sndbuf-{mode}.zip", files)
-    write_card(args.out / "ks2-v120-sndbuf-script-off.zip",
-               {"DEVELOP.MOD": key, MODEL_FILE: b"[SCRIPT_EN_MODE DIS]\r\n"})
-    for path in sorted(args.out.glob("ks2-v120-sndbuf-*.zip")):
-        print(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}")
+                 "script/KS2TCP/": b"", "script/startup.ttl": payload}
+        card = out / f"ks2-v120-sndbuf-{mode}.zip"
+        write_card(card, files)
+        produced.append(card)
+        if mode == "apply":
+            standalone = out / "startup.ttl"
+            standalone.write_bytes(payload)
+            produced.append(standalone)
+    script_off = out / "ks2-v120-sndbuf-script-off.zip"
+    write_card(script_off, {"DEVELOP.MOD": key, MODEL_FILE: b"[SCRIPT_EN_MODE DIS]\r\n"})
+    produced.append(script_off)
+    manifest = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
+                       for path in sorted(produced))
+    (out / "SHA256SUMS").write_text(manifest, encoding="ascii")
+    print(f"{args.size_kib} KiB SD card files: {out}")
+    print(manifest, end="")
 
 
 if __name__ == "__main__":

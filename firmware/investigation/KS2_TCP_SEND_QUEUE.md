@@ -47,7 +47,7 @@
 
 ## 5. 复查和待测指标
 
-此轮在 Ghidra 12.1.3 中运行了四次针对性 headless 导出，记录在本地 `firmware/derived/ks2-socket-research.txt`、`ks2-tcp-ack-memory.txt`、`ks2-engineering-mode.txt`、`ks2-heap-init.txt`。复查可复用 [上一轮 Ghidra 命令](KS2_OFFLINE_INVESTIGATION.md#复现与-gui-复查) 的 `-process main.bin -noanalysis -scriptPath` 和 [导出脚本](../scripts/TraceKs2.java)。在 `-postScript TraceKs2.java 输出路径 1` 后传入以下地址即可核对主要路径。
+此轮在 Ghidra 12.1.3 中运行了四次针对性 headless 导出，记录在本地 `firmware/local/derived/ks2-socket-research.txt`、`ks2-tcp-ack-memory.txt`、`ks2-engineering-mode.txt`、`ks2-heap-init.txt`。复查可复用 [上一轮 Ghidra 命令](KS2_OFFLINE_INVESTIGATION.md#复现与-gui-复查) 的 `-process main.bin -noanalysis -scriptPath` 和 [导出脚本](../tools/TraceKs2.java)。在 `-postScript TraceKs2.java 输出路径 1` 后传入以下地址即可核对主要路径。
 
 ```text
 0x403e39cc 0x405e04d8 0x4088d1f4 0x40894158 0x40894dc8 0x408987ec
@@ -56,4 +56,4 @@
 0x4044d5ac 0x4044e388 0x4044e48c 0x403e395c 0x4044e2dc
 ```
 
-下一步用 1.20 原版真机确认建立连接后的 `+0x58`、峰值 `+0x54`、因队列或分配失败返回的次数，以及池中峰值和最大空闲块。如果队列经常填满、扩容后单次突发量随之增加，即可检验它对吞吐的贡献。如果队列一直有剩余，优先沿 HTTP 续读或 SDIO 完成时序继续定位。具体实施与回退条件见 [最小补丁执行方案](KS2_MINIMAL_PATCH_PLAN.md)。
+下一步用 1.20 原版真机确认建立连接后的 `+0x58`、峰值 `+0x54`、因队列或分配失败返回的次数，以及池中峰值和最大空闲块。如果队列经常填满、扩容后单次突发量随之增加，即可检验它对吞吐的贡献。如果队列一直有剩余，优先沿 HTTP 续读或 SDIO 完成时序继续定位。具体实施与回退条件见 [最小补丁执行方案](../../patches/ks2-sndbuf/docs/KS2_MINIMAL_PATCH_PLAN.md)。

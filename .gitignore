@@ -1,5 +1,7 @@
-# Proprietary firmware, device dumps and raw captures
-/firmware/
+# Local experiment inputs, device reports and build artifacts
+/analysis/experiments/*/local/
+/firmware/local/
+/patches/ks2-sndbuf/local/
 /captures/
 /dumps/
 /temp/
@@ -70,6 +72,3 @@ dist/
 .DS_Store
 Thumbs.db
 *.swp
-
-# References
-references/

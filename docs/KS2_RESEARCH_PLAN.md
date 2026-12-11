@@ -1,6 +1,8 @@
 # Pentax K-S2 固件逆向与 Wi-Fi 传输性能优化
 
-[离线调查与分析结果](KS2_OFFLINE_INVESTIGATION.md)记录了 1.20 固件的解包、Ghidra 地址、1.10 抓包复算和后续验证路线。
+[离线调查与分析结果](../firmware/investigation/KS2_OFFLINE_INVESTIGATION.md)记录了 1.20 固件的解包、Ghidra 地址、1.10 抓包复算和后续验证路线。
+
+当前实机工作以 [12／16 KiB 双组实验](../analysis/experiments/ks2-v120-sndbuf-12-vs-16/README.md) 为准。本文保留历史调查与后续候选实验。
 
 ## 1. 任务背景与目标
 
@@ -66,13 +68,13 @@
 
 ```bash
 sudo tcpdump -i wlp61s0 -nn -s 0 -B 4096 \
-  -w captures/pentax_jpg.pcap 'host 192.168.0.1 and tcp port 80'
+  -w analysis/experiments/ks2-v110-jpeg/local/pentax_jpg-example.pcap 'host 192.168.0.1 and tcp port 80'
 curl --noproxy '*' -fsS -o /dev/null \
   -w 'HTTP: %{http_code}\nSize: %{size_download}\nTime: %{time_total}\nSpeed: %{speed_download}\n' \
   http://192.168.0.1/v1/photos/100_1206/IMGP6298.JPG
 ```
 
-抓包与 curl 分终端执行，先创建 captures 目录；照片路径和接口按实际环境调整。
+抓包与 curl 分终端执行，先创建对应实验的 `local/` 目录；照片路径和接口按实际环境调整。
 
 ### 固件获取与静态分析
 
@@ -86,7 +88,7 @@ curl --noproxy '*' -fsS -o /dev/null \
 
 - 核实 K-S2 工程模式、RAM 转储、RAM 代码加载及恢复机制是否真实可用；不得直接套用 KP/K-30/K-S1 的命令或地址。
 - 确定网络代码所在处理器、内存区域、可用堆/静态池、队列容量、并发连接数和固件空间。
-- 若证实 8688 B 为发送缓冲区，可评估 16/32/64 KiB 等配置；64 KiB 相比 8688 B 单连接额外约 55.5 KiB，不含队列和管理开销。若 26 ms 周期不变且能完整发送 64 KiB，理想模型约 2.52 MB/s，并非实测预测保证。
+- 静态分析确认默认队列是 8 KiB，握手按 MSS 取整后可达 8,688 B。已完成 12 KiB 实机测速，下一档为 16 KiB。更大的配置取决于 48 KiB 共享网络池的运行时余量和实际吞吐。
 - 优先考虑调整缓冲区及配套队列、优化任务调度或 HTTP 分块；其次考虑独立 HTTP 服务。完整替换协议栈仅在接口、驱动、内存和调度机制明确后评估。
 
 ### 补丁验证（需人工批准）
@@ -110,15 +112,4 @@ curl --noproxy '*' -fsS -o /dev/null \
 
 ## 6. 仓库组织与交付要求
 
-```text
-README.md             项目入口
-KS2_RESEARCH.md        本任务描述
-.gitignore
-scripts/              可复现实验与分析脚本
-analysis/             统计结果、图表、逆向笔记
-docs/                资料索引、实验日志、阶段结论
-firmware/             原始及解包固件（本地，不提交）
-captures/             原始抓包（本地，不提交）
-dumps/                RAM/Flash 转储（本地，不提交）
-patches/              可审查的补丁源码或差异描述
-```
+仓库入口列出了分析数据、固件分析和补丁构建工具。原始资料放在各自的 Git 忽略目录。 [仓库目录](../README.md)
