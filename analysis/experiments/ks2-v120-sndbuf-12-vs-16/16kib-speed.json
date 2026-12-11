@@ -1,0 +1,70 @@
+{
+  "started_at_utc": "2026-12-11T08:09:13.027020+00:00",
+  "url": "http://192.168.0.1/v1/photos/100_1206/IMGP9496.DNG",
+  "requested_runs": 5,
+  "delay_s": 2.0,
+  "timeout_s": 120.0,
+  "complete": true,
+  "runs": [
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 34.400064,
+      "bytes_per_sec": 627064.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 1
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 29.76787,
+      "bytes_per_sec": 724642.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 2
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 35.029898,
+      "bytes_per_sec": 615789.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 3
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 32.39067,
+      "bytes_per_sec": 665965.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 4
+    },
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 36.798268,
+      "bytes_per_sec": 586197.0,
+      "content_type": "image/x-adobe-dng",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 5
+    }
+  ],
+  "baseline": "analysis/experiments/ks2-v120-sndbuf-12-vs-16/12kib-speed.json",
+  "summary": {
+    "bytes": 21571059,
+    "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+    "mean_bytes_per_sec": 643931.4,
+    "median_bytes_per_sec": 627064.0,
+    "min_bytes_per_sec": 586197.0,
+    "max_bytes_per_sec": 724642.0,
+    "median_change_percent": 33.65959714377065
+  }
+}

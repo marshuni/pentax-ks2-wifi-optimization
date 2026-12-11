@@ -165,11 +165,15 @@ def measure(data, server, client_port):
 
 
 def measure_connection(packets, server, client_syn, include_body_hash=False):
+    timestamp_backsteps = [previous.time_ns - current.time_ns
+                           for previous, current in zip(packets, packets[1:])
+                           if previous.time_ns > current.time_ns]
+    if timestamp_backsteps:
+        # Keep connection discovery in record order and use timestamps for timing statistics.
+        packets = sorted(packets, key=lambda packet: packet.time_ns)
     server_syn = next((p for p in packets if p.sender == server and p.flags & 0x12 == 0x12), None)
     if server_syn is None or relative(server_syn.ack, client_syn.seq) != 1:
         raise ValueError("missing matching server SYN-ACK")
-    if any(a.time_ns > b.time_ns for a, b in zip(packets, packets[1:])):
-        raise ValueError("capture timestamps are not monotonic")
     client_options, server_options = map(syn_options, (client_syn, server_syn))
     scale = client_options["window_scale"]
     if scale is None or server_options["window_scale"] is None:
@@ -248,6 +252,11 @@ def measure_connection(packets, server, client_syn, include_body_hash=False):
             for gap in (2, 5, 10)
         },
     }
+    if timestamp_backsteps or include_body_hash:
+        stats["capture_timestamp_order"] = {
+            "adjacent_backsteps": len(timestamp_backsteps),
+            "max_backstep_us": max(timestamp_backsteps, default=0) / 1000,
+        }
     if include_body_hash:
         stats["http_body_sha256"] = hashlib.sha256(body).hexdigest()
     return stats
