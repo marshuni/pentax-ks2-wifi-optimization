@@ -1,0 +1,347 @@
+; K-S2 1.20 RAM Patch Stage 1 verification script (compiled to CRLF by build_cards.py).
+; Runs directly at boot with Wi-Fi OFF. Single cold boot, single temporary command registration.
+; Verifies: (1) noop ARM payload raw return, (2) writable RAM read/write payload,
+; (3) temporary command revocation and 392 B staging span restoration.
+
+status=10
+fh=-1
+verify_fd=-1
+armed=0
+restoring=0
+cleanup_ok=0
+cmd_table=0
+cmd_count=-1
+count_after=-1
+nop_rc=-1
+rw_rc=-1
+ram_addr=1092595600
+ram_init_read=-1
+ram_post_read=-1
+backup_path='C:\script\KS2RP01\BACKUP.BIN'
+stage_path='C:\script\KS2RP01\STAGE.BIN'
+trace_path='C:\script\KS2RP01\CHECK.BIN'
+
+filedelete 'C:\script\KS2RP01\RESULT.TXT'
+filestat 'C:\script\KS2RP01\RESULT.TXT' size
+if result=0 end
+filedelete 'C:\script\KS2RP01\ENTERED.TXT'
+filedelete 'C:\script\KS2RP01\NOPPRE.TXT'
+filedelete 'C:\script\KS2RP01\NOPRET.TXT'
+filedelete 'C:\script\KS2RP01\RWPRE.TXT'
+filedelete 'C:\script\KS2RP01\RWRET.TXT'
+
+fileopen fh 'C:\script\KS2RP01\ENTERED.TXT' 0
+if fh<0 end
+filewriteln fh 'KS2RP01 TTL entered'
+fileclose fh
+fh=-1
+
+; Step 1: Verify K-S2 1.20 firmware fingerprint before touching any RAM.
+status=10
+trace_path='C:\script\KS2RP01\FWCHK.BIN'
+addr=1079903612
+count=12
+call open_dump
+call readword
+if rd<>-443394688 goto report
+call readword
+if rd<>-494739456 goto report
+call readword
+if rd<>-444313512 goto report
+call close_dump
+
+; Also confirm cache-sync wrapper SWI opcodes used by the launcher.
+status=11
+trace_path='C:\script\KS2RP01\SWICHK.BIN'
+addr=1082544280
+count=4
+call open_dump
+call readword
+if rd<>-285212660 goto report
+call close_dump
+addr=1082544304
+count=4
+call open_dump
+call readword
+if rd<>-285212659 goto report
+call close_dump
+
+; Step 2: Check command table state, staging geometry, and RAM target bounds.
+status=20
+call read_control
+if cmd_count<>243 goto report
+slot=cmd_table+cmd_count*36
+entry=(slot+67)&-32
+span=entry+340-slot
+if slot+span>cmd_table+9216 goto report
+if span<>392 goto report
+if (ram_addr&3)<>0 goto report
+if ram_addr<slot+36 goto report
+if ram_addr<entry+292 goto report
+if ram_addr+4>slot+span goto report
+
+; Backup full 392 B staging span (command slot + alignment + launcher + RAM target).
+status=21
+trace_path=backup_path
+addr=slot
+count=span
+call open_dump
+call close_dump
+
+; Step 3: Register temporary command, stage derived Thumb launcher, and arm slot pointer.
+status=30
+armed=1
+sendln 'SYS_rcf C:\script\KS2RP01\REG.TXT'
+call read_control
+if cmd_count<>244 goto cleanup
+
+status=31
+sprintf2 command 'SYS_rcftb %s %d 340' stage_path entry
+sendln command
+trace_path='C:\script\KS2RP01\STAGECHK.BIN'
+addr=entry
+count=292
+compare_path=stage_path
+call compare_dump
+
+status=32
+entry_pointer=entry+1
+sprintf2 command 'SYS_reg set %d 4 %d' slot entry_pointer
+sendln command
+if result<>0 goto cleanup
+trace_path='C:\script\KS2RP01\PTRCHK.BIN'
+addr=slot
+count=4
+call open_dump
+call readword
+if rd<>entry_pointer goto cleanup
+call close_dump
+
+; Step 4: Test 1 - Noop ARM payload (expected raw return 0x4B325001 = 1261588481).
+status=40
+fileopen fh 'C:\script\KS2RP01\NOPPRE.TXT' 0
+if fh<0 goto io_fail
+filewriteln fh 'KS2RP01 STAGE=NOP_PRE CMD=KS2_RP01 PAYLOAD=NOP.BIN'
+fileclose fh
+fh=-1
+
+sendln 'KS2_RP01 C:\script\KS2RP01\NOP.BIN'
+nop_rc=result
+
+fileopen fh 'C:\script\KS2RP01\NOPRET.TXT' 0
+if fh<0 goto io_fail
+sprintf2 line 'KS2RP01 STAGE=NOP_RET RC=%d' nop_rc
+filewriteln fh line
+fileclose fh
+fh=-1
+
+if nop_rc<>1261588481 goto cleanup
+
+; Step 5: Test 2 - Writable RAM read/write payload at 0x411FAF90 (1092595600).
+status=50
+sprintf2 command 'SYS_reg set %d 4 324478056' ram_addr
+sendln command
+if result<>0 goto cleanup
+trace_path='C:\script\KS2RP01\RAMINIT.BIN'
+addr=ram_addr
+count=4
+call open_dump
+call readword
+ram_init_read=rd
+call close_dump
+if ram_init_read<>324478056 goto cleanup
+
+status=51
+fileopen fh 'C:\script\KS2RP01\RWPRE.TXT' 0
+if fh<0 goto io_fail
+sprintf2 line 'KS2RP01 STAGE=RW_PRE ADDR=%d INIT_READ=%d' ram_addr ram_init_read
+filewriteln fh line
+fileclose fh
+fh=-1
+
+sendln 'KS2_RP01 C:\script\KS2RP01\RAMRW.BIN'
+rw_rc=result
+
+trace_path='C:\script\KS2RP01\RAMPOST.BIN'
+addr=ram_addr
+count=4
+call open_dump
+call readword
+ram_post_read=rd
+call close_dump
+
+fileopen fh 'C:\script\KS2RP01\RWRET.TXT' 0
+if fh<0 goto io_fail
+sprintf2 line 'KS2RP01 STAGE=RW_RET RC=%d POST_READ=%d' rw_rc ram_post_read
+filewriteln fh line
+fileclose fh
+fh=-1
+
+if rw_rc<>1261588482 goto cleanup
+if ram_post_read<>610800471 goto cleanup
+
+status=60
+
+; Step 6: Cleanup - revoke temporary command first, then restore 392 B staging span.
+:cleanup
+restoring=1
+call close_all_files
+call read_control
+if cmd_count=243 goto restore_span
+if cmd_count<>244 goto cleanup_failed
+sendln 'SYS_reg set 1087514332 2 243'
+if result<>0 goto cleanup_failed
+trace_path='C:\script\KS2RP01\CTRLCLR.BIN'
+call read_control_to_trace
+if cmd_count<>243 goto cleanup_failed
+
+:restore_span
+count_after=cmd_count
+fileopen verify_fd backup_path 0
+if verify_fd<0 goto cleanup_failed
+trace_path='C:\script\KS2RP01\CURSPAN.BIN'
+addr=slot
+count=span
+call open_dump
+index=0
+
+:restore_word
+call readword
+actual_word=rd
+call read_saved_word
+if rd=actual_word goto next_word
+word_addr=slot+index
+sprintf2 command 'SYS_reg set %d 4 %d' word_addr rd
+sendln command
+if result<>0 goto cleanup_failed
+
+:next_word
+index=index+4
+if index<span goto restore_word
+call close_all_files
+
+trace_path='C:\script\KS2RP01\CLRSPAN.BIN'
+addr=slot
+count=span
+compare_path=backup_path
+call compare_dump
+armed=0
+cleanup_ok=1
+if status=60 goto all_ok
+goto report
+
+:all_ok
+status=0
+goto report
+
+:cleanup_failed
+cleanup_ok=-1
+status=77
+goto report
+
+:io_fail
+status=status+100
+if restoring=1 goto cleanup_failed
+if armed=1 goto cleanup
+goto report
+
+:report
+call close_all_files
+fileopen fh 'C:\script\KS2RP01\RESULT.TXT' 0
+if fh<0 end
+sprintf2 line 'KS2RP01 STATUS=%d NOP_RC=%d RW_RC=%d RAM_INIT=%d RAM_POST=%d CLEANUP=%d COUNT_AFTER=%d' status nop_rc rw_rc ram_init_read ram_post_read cleanup_ok count_after
+filewriteln fh line
+fileclose fh
+end
+
+:read_control
+trace_path='C:\script\KS2RP01\CTRL.BIN'
+:read_control_to_trace
+addr=1087514328
+count=8
+call open_dump
+call readword
+cmd_table=rd
+call readword
+cmd_count=rd&65535
+call close_dump
+if cmd_table<>1092586496 goto io_fail
+return
+
+:open_dump
+filedelete trace_path
+filestat trace_path size
+if result=0 goto io_fail
+sprintf2 command 'SYS_md %d -s %d -f %s' addr count trace_path
+sendln command
+filestat trace_path size
+if result<>0 goto io_fail
+if size<>count goto io_fail
+fileopen fh trace_path 0
+if fh<0 goto io_fail
+return
+
+:close_dump
+if fh>=0 fileclose fh
+fh=-1
+return
+
+:close_all_files
+call close_dump
+if verify_fd>=0 fileclose verify_fd
+verify_fd=-1
+return
+
+:readword
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code rd byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte1 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte2 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:read_saved_word
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code rd byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte1 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte2 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:compare_dump
+filestat compare_path expected_size
+if result<>0 goto io_fail
+if expected_size<>count goto io_fail
+fileopen verify_fd compare_path 0
+if verify_fd<0 goto io_fail
+call open_dump
+index=0
+
+:compare_byte
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code actual_byte byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto io_fail
+str2code expected_byte byte_value
+if actual_byte<>expected_byte goto io_fail
+index=index+1
+if index<count goto compare_byte
+call close_all_files
+return
