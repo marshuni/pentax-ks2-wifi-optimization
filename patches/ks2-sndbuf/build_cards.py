@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PATCH_DIR = Path(__file__).resolve().parent
 SOURCE = PATCH_DIR / "startup.ttl"
+HTTP_SAMPLES = PATCH_DIR / "http_samples.ttl"
 LOCAL = PATCH_DIR / "local"
 REFERENCE = LOCAL / "references" / "pentax-ks2-filter-script"
 KEY_SHA256 = "0d622b3b4e26b183a0434f876f33cf56787c9b37c9b05e850f4be4a15c8ccf2d"
@@ -24,13 +25,17 @@ def write_card(path, files):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--size-kib", type=int, choices=(12, 16), default=12,
+    parser.add_argument("--size-kib", type=int, choices=(12, 16, 32), default=12,
                         help="listener send queue target in KiB (default: 12)")
+    parser.add_argument("--sample-http", action="store_true",
+                        help="add bounded HTTP session snapshots to a separate 16 KiB apply card")
     parser.add_argument("--reference", type=Path, default=REFERENCE,
                         help="directory containing the owner's reference trigger files")
     parser.add_argument("--out", type=Path,
                         help="output directory (default: local/artifacts/<size>kib beside the builder)")
     args = parser.parse_args()
+    if args.sample_http and args.size_kib != 16:
+        parser.error("--sample-http requires --size-kib 16")
     try:
         key = (args.reference / "DEVELOP.MOD").read_bytes()
         enable = (args.reference / MODEL_FILE).read_bytes()
@@ -52,7 +57,21 @@ def main():
             parser.error(f"expected exactly one TTL template line containing {old.strip()!r}")
         apply = apply.replace(old, new, 1)
 
-    out = args.out or LOCAL / "artifacts" / f"{args.size_kib}kib"
+    directory = f"{args.size_kib}kib"
+    if args.sample_http:
+        for old, new in (
+            ("\napply=1\n", "\napply=1\nsampling=0\n"),
+            ("\n:io_fail\n", "\n:io_fail\nif sampling=1 goto sample_fail\n"),
+            ("\nfilewriteln fh line\nfileclose fh\nend\n",
+             "\nfilewriteln fh line\nfileclose fh\nif status<>0 end\ngoto collect_http\n"),
+        ):
+            if apply.count(old) != 1:
+                parser.error(f"expected exactly one diagnostic insertion point: {old.strip()!r}")
+            apply = apply.replace(old, new, 1)
+        apply += "\n" + HTTP_SAMPLES.read_text(encoding="ascii")
+        directory += "-http-samples"
+
+    out = args.out or LOCAL / "artifacts" / directory
     out.mkdir(parents=True, exist_ok=True)
     produced = []
     for mode, script in (("probe", source), ("apply", apply)):
@@ -72,7 +91,7 @@ def main():
     manifest = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
                        for path in sorted(produced))
     (out / "SHA256SUMS").write_text(manifest, encoding="ascii")
-    print(f"{args.size_kib} KiB SD card files: {out}")
+    print(f"{directory} SD card files: {out}")
     print(manifest, end="")
 
 

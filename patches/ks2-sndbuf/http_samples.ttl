@@ -1,0 +1,72 @@
+; Appended to the 16 KiB diagnostic apply card after a successful RESULT.TXT.
+; Poll slot 0 (the first session chosen on an idle HTTP server).
+:collect_http
+fh=-1
+sampling=1
+trace_path='C:\script\KS2TCP\SAMPLE.BIN'
+log_path='C:\script\KS2TCP\DIAG.TXT'
+filedelete log_path
+filestat log_path size
+if result=0 end
+log_fd=-1
+fileopen log_fd log_path 0
+if log_fd<0 end
+filewriteln log_fd 'KS2 HTTP SLOT=0 INTERVAL_TARGET_MS=2000'
+polls=0
+samples=0
+saved_client_fd=-1
+
+:wait_http_slot
+polls=polls+1
+addr=1087761492
+count=16
+call open_dump
+call readword
+client_fd=rd&65535
+call readword
+call readword
+call readword
+active=rd&65535
+call close_dump
+if active=0 goto slot_idle
+if client_fd>=64 goto sample_fail
+if samples<>0 goto check_client_fd
+saved_client_fd=client_fd
+
+:check_client_fd
+if client_fd<>saved_client_fd goto sample_done
+
+; Slot 0 +0x4efc and +0x4f00, current write length and write offset.
+addr=1087760456
+count=8
+call open_dump
+call readword
+remaining=rd
+call readword
+offset=rd
+call close_dump
+samples=samples+1
+sprintf2 line 'SAMPLE=%d POLL=%d FD=%d REMAINING=%d OFFSET=%d' samples polls client_fd remaining offset
+filewriteln log_fd line
+if samples>=5 goto sample_done
+goto sample_pause
+
+:slot_idle
+if samples<>0 goto sample_done
+if polls>=90 goto sample_done
+
+:sample_pause
+mpause 2000
+goto wait_http_slot
+
+:sample_fail
+call close_dump
+filewriteln log_fd 'STOP=READ_OR_DESCRIPTOR_ERROR'
+fileclose log_fd
+end
+
+:sample_done
+sprintf2 line 'STOP=DONE SAMPLES=%d' samples
+filewriteln log_fd line
+fileclose log_fd
+end
