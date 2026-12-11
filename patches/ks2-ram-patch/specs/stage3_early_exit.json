@@ -1,0 +1,25 @@
+{
+  "package_name": "ks2-v120-ram-patch-stage3-early-exit",
+  "dir_name": "KS2RP04",
+  "cmd_name": "KS2_RP04",
+  "repeat_cycles": 1,
+  "steps": [
+    {
+      "name": "noop_force_early_exit",
+      "source": "../noop.s",
+      "binary_name": "NOP.BIN",
+      "expected_rc": "0x4B3250FF"
+    },
+    {
+      "name": "ram_rw_must_be_skipped",
+      "source": "../ram_rw.s",
+      "binary_name": "RAMRW.BIN",
+      "expected_rc": "0x4B325002",
+      "ram_check": {
+        "addr": "0x411FAF90",
+        "init_val": "0x13572468",
+        "expected_post": "0x24681357"
+      }
+    }
+  ]
+}

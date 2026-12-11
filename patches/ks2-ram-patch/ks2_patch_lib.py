@@ -145,13 +145,16 @@ def generate_staged_ttl(
     dir_name: str,
     cmd_name: str,
     steps: list[dict],
+    repeat_cycles: int = 1,
 ) -> str:
     """Generate a K-S2 1.20 TTL script with per-phase flushed diagnostics and safe cleanup."""
     if not steps:
         raise ValueError("at least one payload step is required")
+    if repeat_cycles < 1:
+        raise ValueError("repeat_cycles must be >= 1")
     base = f"C:\\script\\{dir_name}"
     lines: list[str] = [
-        f"; K-S2 1.20 RAM Patch Stage 2 generated script ({dir_name}, cmd={cmd_name}).",
+        f"; K-S2 1.20 RAM Patch generated script ({dir_name}, cmd={cmd_name}, cycles={repeat_cycles}).",
         "; Runs directly at boot with Wi-Fi OFF. Flushes PHASE.TXT at every milestone.",
         "",
         "status=10",
@@ -160,6 +163,9 @@ def generate_staged_ttl(
         "armed=0",
         "restoring=0",
         "cleanup_ok=0",
+        "cycle=1",
+        f"target_cycles={repeat_cycles}",
+        "cycles_done=0",
         "cmd_table=0",
         "cmd_count=-1",
         "count_after=-1",
@@ -230,6 +236,9 @@ def generate_staged_ttl(
         "call mark_phase",
         "",
         "; Step 3: Check command table state, staging geometry, and RAM target bounds.",
+        ":cycle_begin",
+        "restoring=0",
+        "cleanup_ok=0",
         "status=20",
         "call read_control",
         f"if cmd_count<>{profile.expected_cmd_count} goto report",
@@ -428,8 +437,11 @@ def generate_staged_ttl(
         "cleanup_ok=1",
         "phase_name='SPAN_RESTORED'",
         "call mark_phase_safe",
-        f"if status={ok_status} goto all_ok",
-        "goto report",
+        f"if status<>{ok_status} goto report",
+        "cycles_done=cycles_done+1",
+        "if cycle>=target_cycles goto all_ok",
+        "cycle=cycle+1",
+        "goto cycle_begin",
         "",
         ":all_ok",
         "status=0",
@@ -457,6 +469,9 @@ def generate_staged_ttl(
     # Build summary format line
     fmt_parts = [f"{dir_name} STATUS=%d PHASE=%s CLEANUP=%d COUNT_AFTER=%d"]
     var_parts = ["status", "phase_name", "cleanup_ok", "count_after"]
+    if repeat_cycles > 1:
+        fmt_parts.append("CYCLES=%d")
+        var_parts.append("cycles_done")
     for i, step in enumerate(steps, start=1):
         fmt_parts.append(f"S{i}_RC=%d")
         var_parts.append(f"s{i}_rc")
@@ -639,7 +654,8 @@ def build_package(
             entry["ram_check"] = step["ram_check"]
         payload_meta.append(entry)
 
-    ttl_text = generate_staged_ttl(profile, dir_name, cmd_name, steps)
+    repeat_cycles = int(spec.get("repeat_cycles", 1))
+    ttl_text = generate_staged_ttl(profile, dir_name, cmd_name, steps, repeat_cycles=repeat_cycles)
     ttl_bytes = ttl_text.replace("\n", "\r\n").encode("ascii")
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -674,6 +690,7 @@ def build_package(
         "package_name": pkg_name,
         "dir_name": dir_name,
         "cmd_name": cmd_name,
+        "repeat_cycles": repeat_cycles,
         "firmware": profile.firmware,
         "model_file": profile.model_file,
         "entry_isa": {

@@ -102,5 +102,22 @@ python3 patches/ks2-ram-patch/verify_offline.py
 ```
 
 - **分阶段机身诊断**：生成的 `startup.ttl` 在每个关键节点（`BOOT` → `FW_OK` → `SWI_OK` → `CTRL_OK` → `BACKUP_OK` → `REG_OK` → `STAGE_OK` → `PTR_OK` → `STEP_<i>_PRE` → `STEP_<i>_RET` → `CLEANUP_START` → `CMD_REVOKED` → `SPAN_RESTORED` → `DONE`）即时落盘并关闭 `PHASE.TXT`，结合每步 `S<i>PRE.TXT`/`S<i>RET.TXT` 与最终 `RESULT.TXT`，挂起或早退时均可定位到最后确认阶段。
-- **离线放行结果**：[verify_offline.py](../../../patches/ks2-ram-patch/verify_offline.py) 已验证两次独立构建产物与 `SHA256SUMS` 逐字节一致（`ks2-v120-ram-patch-stage2-diag.zip` SHA-256 `471df1d5498e2373c9b6703de4ef184616087c25bbf6c0cf03be929624913247`），并覆盖版本指纹不符、缓存 SWI 不符、载荷校验失败、入口指针验读失败、RAM 初值异常与调用后读回失败等全部异常路径。
-- **同步完成的常驻载荷审计**：见 [KS2_RESIDENT_HOOK_AUDIT.md](../../../firmware/investigation/KS2_RESIDENT_HOOK_AUDIT.md)。
+- **离线放行结果**：[verify_offline.py](../../../patches/ks2-ram-patch/verify_offline.py) 已验证两次独立构建产物与 `SHA256SUMS` 逐字节一致（`ks2-v120-ram-patch-stage2-diag.zip` SHA-256 `3aea192465608a2cbbe7f3658e30f6c845a0ff9449ec14d1833c914b2e5d72fc`），并覆盖版本指纹不符、缓存 SWI 不符、载荷校验失败、入口指针验读失败、RAM 初值异常与调用后读回失败等全部异常路径。
+- **同步完成的常驻载荷审计**：见 [KS2_RESIDENT_HOOK_AUDIT.md](../../../firmware/investigation/KS2_RESIDENT_HOOK_AUDIT.md) 与 [KS2_HTTP_OPTIMIZATION_OPTIONS.md](../../../firmware/investigation/KS2_HTTP_OPTIMIZATION_OPTIONS.md)。
+
+## 阶段 3：生命周期与早退恢复验证矩阵（离线已通过，待实机）
+
+基于通用构建框架新增两组隔离的阶段 3 实机验证卡包：
+
+| 卡包配置 | 验证目标 | 构建产物 SHA-256 | 离线放行状态 |
+| --- | --- | --- | --- |
+| [stage3_lifecycle.json](../../../patches/ks2-ram-patch/specs/stage3_lifecycle.json) | 单次开机连续完成 **2 轮**完整“注册 → 装载 → 执行 `NOP` + `RAMRW` → 撤销 → 恢复 392 B 暂存区”闭环（累计 4 次 16 KiB 分配与释放） | `ks2-v120-ram-patch-stage3-lifecycle.zip`：`5bfc3149c9683119101253c165b185d4487abe1f8fc762681d153767a3faf50f` | 通过（`CYCLES=2`，`alloc == free == 4`） |
+| [stage3_early_exit.json](../../../patches/ks2-ram-patch/specs/stage3_early_exit.json) | 故意触发第 1 步返回值不匹配（`0x4B325001 != 0x4B3250FF`），验证实机跳过第 2 步并完整撤销命令（`243`）与还原 392 B 暂存区 | `ks2-v120-ram-patch-stage3-early-exit.zip`：`254c7611af554050fa5a9ab15f281f5bf8448784546ce26f2dcdb0beed4f00f0` | 通过（`STATUS=40`，`CLEANUP=1`，`S2_RC=-1`） |
+
+重建与离线核验命令：
+
+```bash
+python3 patches/ks2-ram-patch/build_cards.py --spec patches/ks2-ram-patch/specs/stage3_lifecycle.json
+python3 patches/ks2-ram-patch/build_cards.py --spec patches/ks2-ram-patch/specs/stage3_early_exit.json
+python3 patches/ks2-ram-patch/verify_offline.py
+```

@@ -1071,6 +1071,48 @@ def test_stage2_reproducibility_and_matrix() -> None:
     print("[PASS] Stage 2 reproducibility, staged PHASE.TXT, and full fault matrix")
 
 
+def test_stage3_lifecycle_and_early_exit() -> None:
+    slot = CMD_TABLE_ADDR + 243 * 36
+
+    # 1. Stage 3 repeated lifecycle (2 full register -> stage -> run x2 -> revoke -> restore cycles)
+    s3_dir = PATCH_DIR / "local" / "artifacts" / "ks2-v120-ram-patch-stage3-lifecycle"
+    s3_zip = s3_dir / "ks2-v120-ram-patch-stage3-lifecycle.zip"
+    assert s3_zip.exists(), f"missing Stage 3 lifecycle archive: {s3_zip}"
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=s3_dir, check=True, capture_output=True)
+
+    cf3 = load_zip_files(s3_zip)
+    m3 = SimulatedKS2(cf3)
+    TTLRunner(m3, cf3["script/startup.ttl"].decode("ascii")).run()
+    res3 = m3.fs[r"C:\script\KS2RP03\RESULT.TXT"].decode("ascii").strip()
+    assert res3 == (
+        "KS2RP03 STATUS=0 PHASE=DONE CLEANUP=1 COUNT_AFTER=243 CYCLES=2 "
+        "S1_RC=1261588481 S2_RC=1261588482 S2_INIT=324478056 S2_POST=610800471"
+    ), f"unexpected Stage 3 lifecycle RESULT.TXT: {res3}"
+    assert m3.mem.read_bytes(slot, 392) == m3.initial_span
+    assert m3.mem.read_u16(CTRL_ADDR + 4) == 243
+    assert m3.alloc_count == 4 and m3.free_count == 4 and not m3.active_allocs
+
+    # 2. Stage 3 controlled early-exit recovery (forces mismatch on S1, skips S2, cleans up)
+    s4_dir = PATCH_DIR / "local" / "artifacts" / "ks2-v120-ram-patch-stage3-early-exit"
+    s4_zip = s4_dir / "ks2-v120-ram-patch-stage3-early-exit.zip"
+    assert s4_zip.exists(), f"missing Stage 3 early-exit archive: {s4_zip}"
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=s4_dir, check=True, capture_output=True)
+
+    cf4 = load_zip_files(s4_zip)
+    m4 = SimulatedKS2(cf4)
+    TTLRunner(m4, cf4["script/startup.ttl"].decode("ascii")).run()
+    res4 = m4.fs[r"C:\script\KS2RP04\RESULT.TXT"].decode("ascii").strip()
+    assert res4 == (
+        "KS2RP04 STATUS=40 PHASE=SPAN_RESTORED CLEANUP=1 COUNT_AFTER=243 "
+        "S1_RC=1261588481 S2_RC=-1 S2_INIT=-1 S2_POST=-1"
+    ), f"unexpected Stage 3 early-exit RESULT.TXT: {res4}"
+    assert r"C:\script\KS2RP04\S2PRE.TXT" not in m4.fs
+    assert m4.mem.read_bytes(slot, 392) == m4.initial_span
+    assert m4.mem.read_u16(CTRL_ADDR + 4) == 243
+    assert m4.alloc_count == 1 and m4.free_count == 1 and not m4.active_allocs
+    print("[PASS] Stage 3 repeated-lifecycle (2 cycles, 4 alloc/free) and controlled early-exit recovery")
+
+
 def main() -> None:
     zip_path = ARTIFACTS_DIR / "ks2-v120-ram-patch-stage1.zip"
     if not zip_path.exists():
@@ -1082,6 +1124,7 @@ def main() -> None:
     test_ttl_ram_init_mismatch(card_files)
     test_ttl_early_exit_cleanup(card_files)
     test_stage2_reproducibility_and_matrix()
+    test_stage3_lifecycle_and_early_exit()
     test_hashes_and_sndbuf_regression()
     print("ALL OFFLINE VERIFICATION CHECKS PASSED.")
 
