@@ -1,0 +1,21 @@
+{
+  "started_at_utc": "2026-12-11T09:51:41.752153+00:00",
+  "url": "http://192.168.0.1/v1/photos/100_1206/IMGP9496.DNG",
+  "requested_runs": 1,
+  "delay_s": 2,
+  "timeout_s": 120.0,
+  "complete": false,
+  "runs": [
+    {
+      "curl_exit": 56,
+      "http_status": 200,
+      "bytes": 270537,
+      "time_s": 96.666019,
+      "bytes_per_sec": 2798.0,
+      "content_type": "image/x-adobe-dng",
+      "error": "curl: (56) Recv failure: 连接被对方重置",
+      "run": 1
+    }
+  ],
+  "baseline": "analysis/experiments/ks2-v120-sndbuf-16kib-repro/plain-01-speed.json"
+}

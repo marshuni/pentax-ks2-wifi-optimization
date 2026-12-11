@@ -1,0 +1,8 @@
+684f2970d5a4e57eea3670ca773e34168105a5efd630aad6903a9667cc50b2ff  plain-01-speed.json
+847174b9dc9d56e47f6051a68986b8ff0b94ebfa4160afbdf494ad0b8f90a81d  plain-01-tcp.json
+40327a5d31b18c097e9d114b4de21258c1ece0e27511fa21650d7a92777d4bf3  http-samples-01-speed.json
+58b34c4b2ae4f55dd69436fc54cab4db769f9cf23b8702c666da8a87fa8ee869  http-samples-01-tcp.json
+d58659c64c4ed47e17c26e11c62fd8de790825cdf0cb9c7254c393d6340b0b0f  plain-32kib-01-speed.json
+a148c2cf0e0dd98e6877fd7de5631575f8b84b4b81799a9141ea461e5f2f9cfc  plain-32kib-01-partial-tcp.json
+3311f23d3c9ab13af0748d955090ef5a3eb846e4144a3f002fc199c14f5b4eb7  plain-24kib-01-speed.json
+25cdb6c827bd2c68c1acb11c50fbf04e4eaa754efb0e85eee4755ab4f019057e  plain-24kib-01-partial-tcp.json

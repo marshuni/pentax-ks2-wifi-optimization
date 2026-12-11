@@ -1,0 +1,312 @@
+{
+  "capture_sha256": "7e0ea1f368310510813e656d3138e8daba870cbf29c72d3482b98a9859cfdd4b",
+  "benchmark_complete": false,
+  "http_body_received_percent": 1.254,
+  "time_reference": "client SYN",
+  "first_server_data_ms": 71.313,
+  "last_server_data_ms": 9235.74,
+  "last_advancing_client_ack_ms": 9235.8,
+  "last_cumulative_ack": 270776,
+  "server_rst_ms": [
+    96664.802,
+    96668.434
+  ],
+  "total_payload_gap_time_over_500ms_ms": 8827.422,
+  "payload_gaps_over_500ms": [
+    {
+      "next_payload_time_ms": 1231.547,
+      "gap_ms": 1116.523,
+      "last_cumulative_ack": 59368,
+      "previous_payload_end": 72400,
+      "next_payload_sequence": 59368,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 2659.782,
+      "gap_ms": 1386.795,
+      "last_cumulative_ack": 94120,
+      "previous_payload_end": 102808,
+      "next_payload_sequence": 94120,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 3888.231,
+      "gap_ms": 1203.138,
+      "last_cumulative_ack": 117288,
+      "previous_payload_end": 123080,
+      "next_payload_sequence": 117288,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 5117.074,
+      "gap_ms": 1164.259,
+      "last_cumulative_ack": 160728,
+      "previous_payload_end": 169416,
+      "next_payload_sequence": 160728,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 6478.392,
+      "gap_ms": 1316.059,
+      "last_cumulative_ack": 205616,
+      "previous_payload_end": 209960,
+      "next_payload_sequence": 205616,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 7969.587,
+      "gap_ms": 1462.345,
+      "last_cumulative_ack": 231680,
+      "previous_payload_end": 238920,
+      "next_payload_sequence": 231680,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    },
+    {
+      "next_payload_time_ms": 9221.167,
+      "gap_ms": 1178.303,
+      "last_cumulative_ack": 260640,
+      "previous_payload_end": 264984,
+      "next_payload_sequence": 260640,
+      "next_payload_bytes": 1448,
+      "next_payload_new_bytes_in_capture": 1448
+    }
+  ],
+  "tcp": {
+    "flow_records": 252,
+    "flow_duration_s": 96.668434,
+    "server_data_duration_s": 9.164427,
+    "client_syn": {
+      "mss": 1460,
+      "window_scale": 10,
+      "timestamps": true,
+      "syn_window_bytes": 64240
+    },
+    "server_syn_ack": {
+      "mss": 1460,
+      "window_scale": 0,
+      "timestamps": true,
+      "syn_window_bytes": 8688
+    },
+    "client_window_during_data_bytes": [
+      49152,
+      64512
+    ],
+    "client_common_windows_during_data_bytes": [
+      [
+        61440,
+        44
+      ],
+      [
+        59392,
+        30
+      ],
+      [
+        58368,
+        14
+      ],
+      [
+        62464,
+        14
+      ]
+    ],
+    "server_payload_segments": 126,
+    "server_payload_sizes_bytes": [
+      [
+        1448,
+        79
+      ],
+      [
+        2896,
+        30
+      ],
+      [
+        4344,
+        9
+      ],
+      [
+        5792,
+        5
+      ],
+      [
+        239,
+        1
+      ],
+      [
+        1209,
+        1
+      ],
+      [
+        7240,
+        1
+      ]
+    ],
+    "server_unique_tcp_payload_bytes": 270776,
+    "server_overlap_bytes": 7240,
+    "server_overlap_segments": 4,
+    "max_observed_in_flight_span_bytes": 15928,
+    "http_status": 200,
+    "http_content_length": 21571059,
+    "http_header_bytes": 239,
+    "http_body_bytes": 270537,
+    "http_body_complete": false,
+    "http_body_bytes_per_s_during_server_data": 29520.34,
+    "data_to_cumulative_ack_ms": {
+      "count": 125,
+      "median": 0.066,
+      "min": 0.008,
+      "max": 1462.439
+    },
+    "bursts_by_gap_ms": {
+      "2": {
+        "groups": 58,
+        "groups_8688": 1,
+        "common_sizes_bytes": [
+          [
+            4344,
+            16
+          ],
+          [
+            2896,
+            16
+          ],
+          [
+            1448,
+            10
+          ],
+          [
+            5792,
+            5
+          ],
+          [
+            10136,
+            2
+          ],
+          [
+            7240,
+            2
+          ]
+        ],
+        "start_interval_ms": {
+          "count": 57,
+          "median": 4.699,
+          "min": 2.13,
+          "max": 1462.345
+        },
+        "between_groups_ms": {
+          "count": 57,
+          "median": 4.312,
+          "min": 2.063,
+          "max": 1462.345
+        },
+        "group_ack_to_next_group_ms": {
+          "count": 46,
+          "median": 4.172,
+          "min": 2.079,
+          "max": 47.356
+        }
+      },
+      "5": {
+        "groups": 20,
+        "groups_8688": 0,
+        "common_sizes_bytes": [
+          [
+            4344,
+            2
+          ],
+          [
+            11584,
+            2
+          ],
+          [
+            5792,
+            2
+          ],
+          [
+            1448,
+            2
+          ],
+          [
+            2896,
+            2
+          ],
+          [
+            33304,
+            1
+          ]
+        ],
+        "start_interval_ms": {
+          "count": 19,
+          "median": 24.464,
+          "min": 5.07,
+          "max": 1466.777
+        },
+        "between_groups_ms": {
+          "count": 19,
+          "median": 12.253,
+          "min": 5.07,
+          "max": 1462.345
+        },
+        "group_ack_to_next_group_ms": {
+          "count": 11,
+          "median": 9.678,
+          "min": 4.998,
+          "max": 47.356
+        }
+      },
+      "10": {
+        "groups": 13,
+        "groups_8688": 0,
+        "common_sizes_bytes": [
+          [
+            7240,
+            2
+          ],
+          [
+            11584,
+            2
+          ],
+          [
+            65160,
+            1
+          ],
+          [
+            33304,
+            1
+          ],
+          [
+            18824,
+            1
+          ],
+          [
+            24616,
+            1
+          ]
+        ],
+        "start_interval_ms": {
+          "count": 12,
+          "median": 1171.726,
+          "min": 15.723,
+          "max": 1466.777
+        },
+        "between_groups_ms": {
+          "count": 12,
+          "median": 1140.391,
+          "min": 10.117,
+          "max": 1462.345
+        },
+        "group_ack_to_next_group_ms": {
+          "count": 5,
+          "median": 12.183,
+          "min": 10.064,
+          "max": 47.356
+        }
+      }
+    }
+  }
+}

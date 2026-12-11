@@ -1,0 +1,21 @@
+{
+  "started_at_utc": "2026-12-11T10:08:13.150434+00:00",
+  "url": "http://192.168.0.1/v1/photos/100_1206/IMGP9496.DNG",
+  "requested_runs": 1,
+  "delay_s": 2,
+  "timeout_s": 120.0,
+  "complete": false,
+  "runs": [
+    {
+      "curl_exit": 28,
+      "http_status": 200,
+      "bytes": 11296752,
+      "time_s": 120.00081,
+      "bytes_per_sec": 94138.0,
+      "content_type": "image/x-adobe-dng",
+      "error": "curl: (28) Operation timed out after 120000 milliseconds with 11296752 out of 21571059 bytes received",
+      "run": 1
+    }
+  ],
+  "baseline": "analysis/experiments/ks2-v120-sndbuf-12-vs-16/16kib-speed.json"
+}

@@ -49,11 +49,14 @@
 ```bash
 python3 patches/ks2-sndbuf/build_cards.py --size-kib 12
 python3 patches/ks2-sndbuf/build_cards.py --size-kib 16
+python3 patches/ks2-sndbuf/build_cards.py --size-kib 24
 python3 patches/ks2-sndbuf/build_cards.py --size-kib 32
 python3 patches/ks2-sndbuf/build_cards.py --size-kib 16 --sample-http
 ```
 
 [构建脚本](../build_cards.py) 验证 1.20 的机型文件和参考 `DEVELOP.MOD` 哈希，再从 [TTL 模板](../startup.ttl) 生成 CRLF 的独立 apply `startup.ttl`、三个卡包和 `SHA256SUMS`。参考目录可通过 `--reference` 指定，输出目录可通过 `--out` 指定。给不同档位传入不同的输出目录。
+
+24 KiB 实验包要求读回 `READ=24576`。 [24 KiB 单次试验](../../../analysis/experiments/ks2-v120-sndbuf-16kib-repro/README.md#普通-24-kib-单次试验)
 
 32 KiB 实验包要求读回 `READ=32768`。16 KiB 诊断包输出在单独的 `local/artifacts/16kib-http-samples/`，增加下载过程中的低频 SD 日志。普通 32 KiB 测速与 16 KiB 诊断分开运行。 [操作和验收命令](../../../analysis/experiments/ks2-v120-sndbuf-16-vs-32/README.md)
 

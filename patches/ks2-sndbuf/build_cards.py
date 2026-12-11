@@ -25,7 +25,7 @@ def write_card(path, files):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--size-kib", type=int, choices=(12, 16, 32), default=12,
+    parser.add_argument("--size-kib", type=int, choices=(12, 16, 24, 32), default=12,
                         help="listener send queue target in KiB (default: 12)")
     parser.add_argument("--sample-http", action="store_true",
                         help="add bounded HTTP session snapshots to a separate 16 KiB apply card")
