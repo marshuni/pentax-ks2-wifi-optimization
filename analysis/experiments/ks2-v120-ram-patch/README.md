@@ -91,3 +91,16 @@ python3 patches/ks2-ram-patch/verify_offline.py
 | `50` / `51` | `0x411FAF90` 初值写入读回 / `RAMRW.BIN` 返回值或读回异常 |
 | `77` | 清理阶段（撤销命令或恢复 392 B 暂存区）失败 |
 | `1xx` | 对应阶段发生文件/转储 I/O 失败 |
+
+## 阶段 2：通用构建与分阶段诊断框架（离线已通过）
+
+已将短生命周期卡包构建流程提取至 [ks2_patch_lib.py](../../../patches/ks2-ram-patch/ks2_patch_lib.py)，通过声明式配置 [stage2_diag.json](../../../patches/ks2-ram-patch/specs/stage2_diag.json) 与 [build_cards.py](../../../patches/ks2-ram-patch/build_cards.py) 生成固定时间戳、按序归档的可重现卡包与结构化 `build-manifest.json`（记录固件适配、启动器/载荷 ISA、返回协议、分配归属与清理契约）。
+
+```bash
+python3 patches/ks2-ram-patch/build_cards.py --spec patches/ks2-ram-patch/specs/stage2_diag.json
+python3 patches/ks2-ram-patch/verify_offline.py
+```
+
+- **分阶段机身诊断**：生成的 `startup.ttl` 在每个关键节点（`BOOT` → `FW_OK` → `SWI_OK` → `CTRL_OK` → `BACKUP_OK` → `REG_OK` → `STAGE_OK` → `PTR_OK` → `STEP_<i>_PRE` → `STEP_<i>_RET` → `CLEANUP_START` → `CMD_REVOKED` → `SPAN_RESTORED` → `DONE`）即时落盘并关闭 `PHASE.TXT`，结合每步 `S<i>PRE.TXT`/`S<i>RET.TXT` 与最终 `RESULT.TXT`，挂起或早退时均可定位到最后确认阶段。
+- **离线放行结果**：[verify_offline.py](../../../patches/ks2-ram-patch/verify_offline.py) 已验证两次独立构建产物与 `SHA256SUMS` 逐字节一致（`ks2-v120-ram-patch-stage2-diag.zip` SHA-256 `471df1d5498e2373c9b6703de4ef184616087c25bbf6c0cf03be929624913247`），并覆盖版本指纹不符、缓存 SWI 不符、载荷校验失败、入口指针验读失败、RAM 初值异常与调用后读回失败等全部异常路径。
+- **同步完成的常驻载荷审计**：见 [KS2_RESIDENT_HOOK_AUDIT.md](../../../firmware/investigation/KS2_RESIDENT_HOOK_AUDIT.md)。

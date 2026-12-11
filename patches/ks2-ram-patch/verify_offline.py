@@ -676,7 +676,7 @@ class TTLRunner:
 
             if line.startswith("if "):
                 rest = line[3:].strip()
-                m = re.match(r"(.+?)\s+(goto\s+\S+|end|fileclose\s+\S+)$", rest)
+                m = re.match(r"(.+?)\s+(goto\s+\S+|end|return|fileclose\s+\S+)$", rest)
                 if not m:
                     raise ValueError(f"unsupported if statement: {line}")
                 if not self.eval_cond(m.group(1)):
@@ -951,6 +951,126 @@ def test_hashes_and_sndbuf_regression() -> None:
     print("[PASS] Stage 1 SHA256SUMS, reference hashes, and ordinary 16 KiB card regression")
 
 
+def test_stage2_reproducibility_and_matrix() -> None:
+    spec_path = PATCH_DIR / "specs" / "stage2_diag.json"
+    stage2_dir = PATCH_DIR / "local" / "artifacts" / "ks2-v120-ram-patch-stage2-diag"
+    stage2_zip = stage2_dir / "ks2-v120-ram-patch-stage2-diag.zip"
+    assert stage2_zip.exists(), f"missing Stage 2 archive: {stage2_zip}"
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=stage2_dir, check=True, capture_output=True)
+
+    # 1. Reproducibility: two independent builds produce byte-for-byte identical SHA256SUMS.
+    with TemporaryDirectory(prefix="ks2-s2-a-") as ta, TemporaryDirectory(prefix="ks2-s2-b-") as tb:
+        for tdir in (ta, tb):
+            subprocess.run(
+                [
+                    sys.executable,
+                    str(PATCH_DIR / "build_cards.py"),
+                    "--spec",
+                    str(spec_path),
+                    "--reference",
+                    str(REFERENCE_DIR),
+                    "--out",
+                    tdir,
+                ],
+                check=True,
+                capture_output=True,
+            )
+        sums_a = (Path(ta) / "SHA256SUMS").read_text(encoding="ascii")
+        sums_b = (Path(tb) / "SHA256SUMS").read_text(encoding="ascii")
+        sums_cur = (stage2_dir / "SHA256SUMS").read_text(encoding="ascii")
+        assert sums_a == sums_b == sums_cur, "Stage 2 build is not byte-for-byte reproducible!"
+
+    cf = load_zip_files(stage2_zip)
+    ttl = cf["script/startup.ttl"].decode("ascii")
+    slot = CMD_TABLE_ADDR + 243 * 36
+
+    # 2. Happy path
+    m_ok = SimulatedKS2(cf)
+    TTLRunner(m_ok, ttl).run()
+    res_ok = m_ok.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_ok == (
+        "KS2RP02 STATUS=0 PHASE=DONE CLEANUP=1 COUNT_AFTER=243 "
+        "S1_RC=1261588481 S2_RC=1261588482 S2_INIT=324478056 S2_POST=610800471"
+    ), f"unexpected Stage 2 happy RESULT.TXT: {res_ok}"
+    phase_ok = m_ok.fs[r"C:\script\KS2RP02\PHASE.TXT"].decode("ascii").strip()
+    assert phase_ok == "KS2RP02 PHASE=DONE STATUS=0 ARMED=0 CLEANUP=1", f"unexpected PHASE.TXT: {phase_ok}"
+    assert m_ok.mem.read_bytes(slot, 392) == m_ok.initial_span
+    assert m_ok.mem.read_u16(CTRL_ADDR + 4) == 243
+    assert m_ok.alloc_count == 2 and m_ok.free_count == 2 and not m_ok.active_allocs
+
+    # 3. Firmware version mismatch -> STATUS=10, PHASE.TXT pinpoints BOOT
+    m_fw = SimulatedKS2(cf)
+    m_fw.mem.write_u32(FW_FINGERPRINT_ADDR, 0xDEADBEEF)
+    TTLRunner(m_fw, ttl).run()
+    res_fw = m_fw.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_fw.startswith("KS2RP02 STATUS=10 PHASE=BOOT CLEANUP=0"), f"unexpected fw fail: {res_fw}"
+    assert m_fw.fs[r"C:\script\KS2RP02\PHASE.TXT"].decode("ascii").strip().startswith("KS2RP02 PHASE=BOOT ")
+
+    # 4. Cache SWI mismatch -> STATUS=11, PHASE.TXT pinpoints FW_OK
+    m_swi = SimulatedKS2(cf)
+    m_swi.mem.write_u32(SWI_ICACHE_ADDR, 0xE1A00000)
+    TTLRunner(m_swi, ttl).run()
+    res_swi = m_swi.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_swi.startswith("KS2RP02 STATUS=11 PHASE=FW_OK CLEANUP=0"), f"unexpected swi fail: {res_swi}"
+
+    # 5. Payload checksum failure -> S1_RC=233, skips S2, cleans up
+    cf_bad = dict(cf)
+    bad_nop = bytearray(cf_bad["script/KS2RP02/NOP.BIN"])
+    bad_nop[12] ^= 0x55
+    cf_bad["script/KS2RP02/NOP.BIN"] = bytes(bad_nop)
+    m_ck = SimulatedKS2(cf_bad)
+    TTLRunner(m_ck, ttl).run()
+    res_ck = m_ck.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_ck == (
+        "KS2RP02 STATUS=40 PHASE=SPAN_RESTORED CLEANUP=1 COUNT_AFTER=243 "
+        "S1_RC=233 S2_RC=-1 S2_INIT=-1 S2_POST=-1"
+    ), f"unexpected checksum fail: {res_ck}"
+    assert r"C:\script\KS2RP02\S2PRE.TXT" not in m_ck.fs
+    assert m_ck.mem.read_bytes(slot, 392) == m_ck.initial_span
+    assert m_ck.alloc_count == 1 and m_ck.free_count == 1 and not m_ck.active_allocs
+
+    # 6. Entry pointer verification failure -> STATUS=32, revokes command & restores span
+    m_ptr = SimulatedKS2(cf)
+    orig_dispatch = m_ptr.dispatch_command
+
+    def corrupt_slot_ptr(cmdline: str) -> int:
+        rc = orig_dispatch(cmdline)
+        if cmdline == f"SYS_reg set {slot} 4 {0x411FAE61}":
+            m_ptr.mem.write_u32(slot, 0x411FAE60)  # missing Thumb bit +1
+        return rc
+
+    m_ptr.dispatch_command = corrupt_slot_ptr  # type: ignore[method-assign]
+    TTLRunner(m_ptr, ttl).run()
+    res_ptr = m_ptr.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_ptr.startswith("KS2RP02 STATUS=32 PHASE=SPAN_RESTORED CLEANUP=1 COUNT_AFTER=243"), (
+        f"unexpected entry ptr fail: {res_ptr}"
+    )
+    assert m_ptr.mem.read_bytes(slot, 392) == m_ptr.initial_span
+    assert m_ptr.mem.read_u16(CTRL_ADDR + 4) == 243
+
+    # 7. Post-call RAM readback failure -> STATUS=51, cleans up cleanly
+    m_rb = SimulatedKS2(cf)
+    orig_exec = m_rb.exec_stage_at
+
+    def spoof_ramrw_without_write(stage_ptr: int, cmd_name: str, arg_path: str) -> int:
+        rc = orig_exec(stage_ptr, cmd_name, arg_path)
+        if arg_path.endswith("RAMRW.BIN"):
+            m_rb.mem.write_u32(RAM_TARGET_ADDR, 0x13572468)  # revert RAM before TTL readback
+        return rc
+
+    m_rb.exec_stage_at = spoof_ramrw_without_write  # type: ignore[method-assign]
+    TTLRunner(m_rb, ttl).run()
+    res_rb = m_rb.fs[r"C:\script\KS2RP02\RESULT.TXT"].decode("ascii").strip()
+    assert res_rb == (
+        "KS2RP02 STATUS=51 PHASE=SPAN_RESTORED CLEANUP=1 COUNT_AFTER=243 "
+        "S1_RC=1261588481 S2_RC=1261588482 S2_INIT=324478056 S2_POST=324478056"
+    ), f"unexpected readback fail: {res_rb}"
+    assert m_rb.mem.read_bytes(slot, 392) == m_rb.initial_span
+    assert m_rb.mem.read_u16(CTRL_ADDR + 4) == 243
+    assert m_rb.alloc_count == 2 and m_rb.free_count == 2 and not m_rb.active_allocs
+    print("[PASS] Stage 2 reproducibility, staged PHASE.TXT, and full fault matrix")
+
+
 def main() -> None:
     zip_path = ARTIFACTS_DIR / "ks2-v120-ram-patch-stage1.zip"
     if not zip_path.exists():
@@ -961,6 +1081,7 @@ def main() -> None:
     test_ttl_noop_failure_skips_ram_rw(card_files)
     test_ttl_ram_init_mismatch(card_files)
     test_ttl_early_exit_cleanup(card_files)
+    test_stage2_reproducibility_and_matrix()
     test_hashes_and_sndbuf_regression()
     print("ALL OFFLINE VERIFICATION CHECKS PASSED.")
 

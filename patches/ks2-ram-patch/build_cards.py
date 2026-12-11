@@ -1,14 +1,26 @@
 #!/usr/bin/env python3
-"""Build K-S2 1.20 RAM Patch Stage 1 SD card archives (derived launcher + noop & RAM R/W payloads)."""
+"""Build K-S2 1.20 RAM Patch SD card archives (Stage 1 smoke or generic Stage 2 spec)."""
 
 import argparse
 import hashlib
 import json
-import struct
 import subprocess
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+from ks2_patch_lib import (
+    KEY_SHA256,
+    KS2_120_PROFILE,
+    MODEL_FILE,
+    REF_STAGE_SHA256,
+    STAGE_PATCH_NEW,
+    STAGE_PATCH_OFFSET,
+    STAGE_PATCH_ORIG,
+    assemble_arm,
+    build_package,
+    derive_shortlived_stage,
+    wrap_k2s3,
+    write_card,
+)
 
 PATCH_DIR = Path(__file__).resolve().parent
 REPO_ROOT = PATCH_DIR.parent.parent
@@ -18,79 +30,13 @@ RAM_RW_ASM = PATCH_DIR / "ram_rw.s"
 DEFAULT_REFERENCE = REPO_ROOT / "patches" / "references"
 DEFAULT_OUT = PATCH_DIR / "local" / "artifacts" / "stage1-smoke"
 
-MODEL_FILE = "00077860.551"
-KEY_SHA256 = "0d622b3b4e26b183a0434f876f33cf56787c9b37c9b05e850f4be4a15c8ccf2d"
-REF_STAGE_SHA256 = "bb3145a144011932db4f712712ad8893b3701654fd53cce2dccaad1c5c1cad77"
-
-# Derived launcher patch: at +0xEA, replace `beq #-172` (aa d0, resident keep-alloc)
-# with `b #-180` (a6 e7, jump to +0x3A free-alloc then return preserved r5 to TTL).
-STAGE_PATCH_OFFSET = 0xEA
-STAGE_PATCH_ORIG = bytes((0xAA, 0xD0))
-STAGE_PATCH_NEW = bytes((0xA6, 0xE7))
-
 TEMP_CMD_NAME = "KS2_RP01"
 TEMP_CMD_STUB = "0x4089b348"
 
 
-def write_card(path: Path, files: dict[str, bytes]) -> None:
-    with ZipFile(path, "w") as archive:
-        for name, payload in files.items():
-            info = ZipInfo(name)
-            info.external_attr = 0x10 if name.endswith("/") else 0x20
-            archive.writestr(info, payload, compress_type=ZIP_DEFLATED)
-
-
-def derive_shortlived_stage(ref_stage: bytes) -> bytes:
-    if hashlib.sha256(ref_stage).hexdigest() != REF_STAGE_SHA256:
-        raise ValueError("K3STAGE.BIN SHA-256 does not match the inspected K-S2 1.20 reference")
-    if len(ref_stage) != 292:
-        raise ValueError(f"unexpected K3STAGE.BIN size: {len(ref_stage)}")
-    actual = ref_stage[STAGE_PATCH_OFFSET : STAGE_PATCH_OFFSET + 2]
-    if actual != STAGE_PATCH_ORIG:
-        raise ValueError(
-            f"unexpected bytes at +0x{STAGE_PATCH_OFFSET:02X}: "
-            f"expected {STAGE_PATCH_ORIG.hex()}, got {actual.hex()}"
-        )
-    derived = bytearray(ref_stage)
-    derived[STAGE_PATCH_OFFSET : STAGE_PATCH_OFFSET + 2] = STAGE_PATCH_NEW
-    return bytes(derived)
-
-
-def assemble_arm(asm_path: Path) -> bytes:
-    with TemporaryDirectory(prefix="ks2-rp-") as scratch:
-        obj = Path(scratch) / f"{asm_path.stem}.o"
-        binary = obj.with_suffix(".bin")
-        subprocess.run(
-            ["llvm-mc-18", "--triple=armv7-none-eabi", "--filetype=obj", "-o", str(obj), str(asm_path)],
-            check=True,
-        )
-        subprocess.run(
-            ["llvm-objcopy-18", "-O", "binary", "--only-section=.text", str(obj), str(binary)],
-            check=True,
-        )
-        code = binary.read_bytes()
-    if not code or (len(code) & 3) != 0:
-        raise ValueError(f"assembled ARM payload {asm_path.name} has invalid size: {len(code)}")
-    return code
-
-
-def wrap_k2s3(code: bytes) -> bytes:
-    header = bytearray(64)
-    total = len(header) + len(code)
-    if not code or total > 8144:
-        raise ValueError(f"payload total size {total} outside launcher bounds (65..8144)")
-    struct.pack_into("<4sIIII", header, 0, b"K2S3", 0x10000, total, 0, len(header))
-    struct.pack_into("<I", header, 48, 0x2000)
-    checksum = 0x811C9DC5
-    for byte in header[:12] + header[16:] + code:
-        checksum = ((checksum ^ byte) * 0x01000193) & 0xFFFFFFFF
-    struct.pack_into("<I", header, 12, checksum)
-    return bytes(header) + code
-
-
 def build_stage1_files(reference: Path) -> dict[str, bytes]:
     ref_stage = (reference / "script" / "KS2R68" / "K3STAGE.BIN").read_bytes()
-    stage = derive_shortlived_stage(ref_stage)
+    stage = derive_shortlived_stage(ref_stage, KS2_120_PROFILE)
     noop_bin = wrap_k2s3(assemble_arm(NOOP_ASM))
     ram_rw_bin = wrap_k2s3(assemble_arm(RAM_RW_ASM))
     register = f"{TEMP_CMD_NAME.ljust(32)},   {TEMP_CMD_STUB}\r\n".encode("ascii")
@@ -107,6 +53,11 @@ def build_stage1_files(reference: Path) -> dict[str, bytes]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--spec",
+        type=Path,
+        help="JSON package spec for generic Stage 2 card generation (omit for Stage 1 smoke card)",
+    )
+    parser.add_argument(
         "--reference",
         type=Path,
         default=DEFAULT_REFERENCE,
@@ -115,10 +66,21 @@ def main() -> None:
     parser.add_argument(
         "--out",
         type=Path,
-        default=DEFAULT_OUT,
-        help="output directory (default: patches/ks2-ram-patch/local/artifacts/stage1-smoke)",
+        help="output directory (defaults to local/artifacts/<pkg> beside the builder)",
     )
     args = parser.parse_args()
+
+    if args.spec is not None:
+        spec_path = args.spec.resolve()
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+        out = args.out or (PATCH_DIR / "local" / "artifacts" / spec["package_name"])
+        try:
+            build_package(spec, spec_path.parent, args.reference, out, KS2_120_PROFILE)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            parser.error(f"cannot build spec {spec_path.name}: {error}")
+        print(f"{spec['package_name']} SD card files: {out}")
+        print((out / "SHA256SUMS").read_text(encoding="ascii"), end="")
+        return
 
     try:
         key = (args.reference / "DEVELOP.MOD").read_bytes()
@@ -138,7 +100,7 @@ def main() -> None:
 
     ttl_payload = SOURCE_TTL.read_text(encoding="ascii").replace("\n", "\r\n").encode("ascii")
 
-    out = args.out
+    out = args.out or DEFAULT_OUT
     out.mkdir(parents=True, exist_ok=True)
 
     card_files = {
