@@ -1,5 +1,7 @@
 # Pentax K-S2 固件逆向与 Wi-Fi 传输性能优化
 
+[离线调查与分析结果](KS2_OFFLINE_INVESTIGATION.md)记录了 1.20 固件的解包、Ghidra 地址、1.10 抓包复算和后续验证路线。
+
 ## 1. 任务背景与目标
 
 针对自有 Pentax K-S2 相机，研究其无线文件传输吞吐量远低于 PHY 速率的原因，定位限制所在的软件或硬件层，并评估通过最小化固件补丁或客户端优化提升吞吐量的可行性。当前环境为 Ubuntu 24.04，使用 curl、iw、tcpdump、Wireshark/TShark，以及后续的 Ghidra 等逆向工具。

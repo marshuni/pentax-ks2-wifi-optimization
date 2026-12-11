@@ -1,0 +1,248 @@
+{
+  "capture_sha256": "9db10fd82a7a273e883c8127333ee89d3de5ba75e7d8b610b3e763a016162d53",
+  "flow_records": 4265,
+  "flow_duration_s": 24.845681,
+  "server_data_duration_s": 24.767652,
+  "client_syn": {
+    "mss": 1460,
+    "window_scale": 10,
+    "timestamps": true,
+    "syn_window_bytes": 64240
+  },
+  "server_syn_ack": {
+    "mss": 1460,
+    "window_scale": 0,
+    "timestamps": true,
+    "syn_window_bytes": 8688
+  },
+  "client_window_during_data_bytes": [
+    34816,
+    64512
+  ],
+  "client_common_windows_during_data_bytes": [
+    [
+      41984,
+      1066
+    ],
+    [
+      38912,
+      524
+    ],
+    [
+      37888,
+      67
+    ],
+    [
+      39936,
+      3
+    ]
+  ],
+  "server_payload_segments": 2585,
+  "server_payload_sizes_bytes": [
+    [
+      1448,
+      1245
+    ],
+    [
+      2896,
+      460
+    ],
+    [
+      5792,
+      264
+    ],
+    [
+      4344,
+      231
+    ],
+    [
+      8688,
+      210
+    ],
+    [
+      7240,
+      150
+    ],
+    [
+      56,
+      12
+    ],
+    [
+      112,
+      6
+    ]
+  ],
+  "server_unique_tcp_payload_bytes": 8582988,
+  "server_overlap_bytes": 0,
+  "server_overlap_segments": 0,
+  "max_observed_in_flight_span_bytes": 8688,
+  "http_status": 200,
+  "http_content_length": 8582757,
+  "http_header_bytes": 231,
+  "http_body_bytes": 8582757,
+  "http_body_complete": true,
+  "http_body_bytes_per_s_during_server_data": 346530.91,
+  "data_to_cumulative_ack_ms": {
+    "count": 2585,
+    "median": 0.201,
+    "min": 0.022,
+    "max": 40.242
+  },
+  "bursts_by_gap_ms": {
+    "2": {
+      "groups": 1408,
+      "groups_8688": 586,
+      "common_sizes_bytes": [
+        [
+          8688,
+          586
+        ],
+        [
+          1448,
+          264
+        ],
+        [
+          7240,
+          190
+        ],
+        [
+          2896,
+          133
+        ],
+        [
+          4344,
+          95
+        ],
+        [
+          5792,
+          87
+        ]
+      ],
+      "start_interval_ms": {
+        "count": 1407,
+        "median": 20.345,
+        "min": 2.011,
+        "max": 143.879
+      },
+      "between_groups_ms": {
+        "count": 1407,
+        "median": 19.555,
+        "min": 2.007,
+        "max": 140.781
+      },
+      "group_ack_to_next_group_ms": {
+        "count": 1160,
+        "median": 21.994,
+        "min": 1.813,
+        "max": 140.62
+      }
+    },
+    "5": {
+      "groups": 991,
+      "groups_8688": 665,
+      "common_sizes_bytes": [
+        [
+          8688,
+          665
+        ],
+        [
+          1448,
+          49
+        ],
+        [
+          7240,
+          43
+        ],
+        [
+          2896,
+          38
+        ],
+        [
+          17376,
+          35
+        ],
+        [
+          5792,
+          29
+        ]
+      ],
+      "start_interval_ms": {
+        "count": 990,
+        "median": 25.754,
+        "min": 5.027,
+        "max": 145.267
+      },
+      "between_groups_ms": {
+        "count": 990,
+        "median": 23.866,
+        "min": 5.027,
+        "max": 140.781
+      },
+      "group_ack_to_next_group_ms": {
+        "count": 936,
+        "median": 23.814,
+        "min": 4.856,
+        "max": 140.62
+      }
+    },
+    "10": {
+      "groups": 875,
+      "groups_8688": 624,
+      "common_sizes_bytes": [
+        [
+          8688,
+          624
+        ],
+        [
+          17376,
+          54
+        ],
+        [
+          11584,
+          28
+        ],
+        [
+          1448,
+          23
+        ],
+        [
+          14480,
+          21
+        ],
+        [
+          15928,
+          15
+        ]
+      ],
+      "start_interval_ms": {
+        "count": 874,
+        "median": 26.067,
+        "min": 10.013,
+        "max": 155.993
+      },
+      "between_groups_ms": {
+        "count": 874,
+        "median": 24.332,
+        "min": 10.013,
+        "max": 140.781
+      },
+      "group_ack_to_next_group_ms": {
+        "count": 847,
+        "median": 24.157,
+        "min": 9.773,
+        "max": 140.62
+      }
+    }
+  },
+  "throughput_csv": {
+    "runs": 10,
+    "sizes_bytes": [
+      8582757
+    ],
+    "mean_time_s": 25.9114605,
+    "mean_bytes_per_s": 331770.4,
+    "min_bytes_per_s": 312031,
+    "max_bytes_per_s": 355522,
+    "sample_cv_percent": 4.271037189949661
+  }
+}
