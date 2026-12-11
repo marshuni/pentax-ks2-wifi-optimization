@@ -138,15 +138,26 @@ class ExtendedArmThumbEmulator(rp.ArmThumbEmulator):
                 op2 = rp.ror32(ins & 0xFF, rot)
             else:
                 rm = ins & 0xF
-                shift_imm = (ins >> 7) & 0x1F
                 shift_type = (ins >> 5) & 3
                 val = self.r[rm]
-                if shift_type == 0:
-                    op2 = rp.u32(val << shift_imm)
-                elif shift_type == 1:
-                    op2 = 0 if shift_imm == 0 else (val >> shift_imm)
+                if (ins >> 4) & 1:  # register-specified shift
+                    shift_amt = self.r[(ins >> 8) & 0xF] & 0xFF
+                    if shift_type == 0:
+                        op2 = 0 if shift_amt >= 32 else rp.u32(val << shift_amt)
+                    elif shift_type == 1:
+                        op2 = 0 if shift_amt >= 32 else (val >> shift_amt)
+                    elif shift_type == 2:
+                        op2 = rp.u32(rp.s32(val) >> min(shift_amt, 31))
+                    else:
+                        op2 = rp.ror32(val, shift_amt)
                 else:
-                    raise NotImplementedError(f"unsupported shift_type {shift_type}")
+                    shift_imm = (ins >> 7) & 0x1F
+                    if shift_type == 0:
+                        op2 = rp.u32(val << shift_imm)
+                    elif shift_type == 1:
+                        op2 = 0 if shift_imm == 0 else (val >> shift_imm)
+                    else:
+                        raise NotImplementedError(f"unsupported shift_type {shift_type}")
             rn_val = (pc + 8) if rn == 15 else self.r[rn]
             if op == 0x2:  # SUB
                 self.r[rd] = self.add_with_carry(rn_val, ~op2, 1, bool(s))

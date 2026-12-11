@@ -1,0 +1,30 @@
+{
+  "started_at_utc": "2026-12-11T16:12:34.865253+00:00",
+  "url": "http://192.168.0.1:8080/v1/photos/100_1206/IMGP9496.DNG",
+  "requested_runs": 1,
+  "delay_s": 2,
+  "timeout_s": 120.0,
+  "complete": true,
+  "runs": [
+    {
+      "curl_exit": 0,
+      "http_status": 200,
+      "bytes": 21571059,
+      "time_s": 19.811304,
+      "bytes_per_sec": 1088825.0,
+      "content_type": "application/octet-stream",
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "run": 1
+    }
+  ],
+  "baseline": "analysis/experiments/ks2-v120-http-accel/track1-02-speed.json",
+  "summary": {
+    "bytes": 21571059,
+    "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+    "mean_bytes_per_sec": 1088825.0,
+    "median_bytes_per_sec": 1088825.0,
+    "min_bytes_per_sec": 1088825.0,
+    "max_bytes_per_sec": 1088825.0,
+    "median_change_percent": 21.043767300701475
+  }
+}

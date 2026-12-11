@@ -1,0 +1,240 @@
+; K-S2 1.20 Track 2: Port 8080 Lightweight High-Speed Photo Download Server.
+; Runs inside the engineering script task via derived short-lived STAGE.BIN.
+; Waits for Wi-Fi HTTP ready, starts port 8080 server (64 KiB SD read buffer +
+; blocking send + 16 KiB TCP queue + rtoMin=120 ms), and exits cleanly when Wi-Fi turns off.
+
+status=10
+attempt=0
+fh=-1
+verify_fd=-1
+armed=0
+cmd_table=0
+cmd_count=-1
+server_rc=-1
+phase_name='BOOT'
+stage_path='C:\script\KS2F8080\STAGE.BIN'
+trace_path='C:\script\KS2F8080\CHECK.BIN'
+
+filedelete 'C:\script\KS2F8080\RESULT.TXT'
+filestat 'C:\script\KS2F8080\RESULT.TXT' size
+if result=0 end
+filedelete 'C:\script\KS2F8080\ENTERED.TXT'
+filedelete 'C:\script\KS2F8080\PHASE.TXT'
+
+fileopen fh 'C:\script\KS2F8080\ENTERED.TXT' 0
+if fh<0 end
+filewriteln fh 'KS2F8080 TTL entered'
+fileclose fh
+fh=-1
+call mark_phase
+
+; Step 1: Verify K-S2 1.20 firmware fingerprint & cache SWIs.
+status=10
+trace_path='C:\script\KS2F8080\FWCHK.BIN'
+addr=1079903612
+count=12
+call open_dump
+call readword
+if rd<>-443394688 goto report
+call readword
+if rd<>-494739456 goto report
+call readword
+if rd<>-444313512 goto report
+call close_dump
+phase_name='FW_OK'
+call mark_phase
+
+status=11
+trace_path='C:\script\KS2F8080\SWICHK.BIN'
+addr=1082544280
+count=4
+call open_dump
+call readword
+if rd<>-285212660 goto report
+call close_dump
+addr=1082544304
+count=4
+call open_dump
+call readword
+if rd<>-285212659 goto report
+call close_dump
+phase_name='SWI_OK'
+call mark_phase
+
+; Step 2: Proceed immediately to stage FAST8080.BIN (Wi-Fi wait happens silently in ARM
+; via dly_tsk(50) with zero SD card writes / zero LED blinking while Wi-Fi is OFF).
+phase_name='ARM_WAIT_WIFI'
+call mark_phase
+
+; Step 3: Verify command table, register KS2_F8080, stage derived STAGE.BIN.
+status=25
+call read_control
+if cmd_count<>243 goto report
+slot=cmd_table+cmd_count*36
+entry=(slot+67)&-32
+span=entry+340-slot
+if slot+span>cmd_table+9216 goto report
+if span<>392 goto report
+
+status=30
+armed=1
+sendln 'SYS_rcf C:\script\KS2F8080\REG.TXT'
+call read_control
+if cmd_count<>244 goto cleanup
+phase_name='REG_OK'
+call mark_phase
+
+status=31
+sprintf2 command 'SYS_rcftb %s %d 340' stage_path entry
+sendln command
+trace_path='C:\script\KS2F8080\STAGECHK.BIN'
+addr=entry
+count=292
+compare_path=stage_path
+call compare_dump
+phase_name='STAGE_OK'
+call mark_phase
+
+status=32
+entry_pointer=entry+1
+sprintf2 command 'SYS_reg set %d 4 %d' slot entry_pointer
+sendln command
+if result<>0 goto cleanup
+trace_path='C:\script\KS2F8080\PTRCHK.BIN'
+addr=slot
+count=4
+call open_dump
+call readword
+if rd<>entry_pointer goto cleanup
+call close_dump
+phase_name='SERVING_8080'
+call mark_phase
+
+; Step 4: Run port 8080 server (revokes temp cmd immediately on entry, runs until Wi-Fi off).
+status=40
+sendln 'KS2_F8080 C:\script\KS2F8080\FAST8080.BIN'
+server_rc=result
+if server_rc<>1261600896 goto server_done
+status=0
+:server_done
+phase_name='STOPPED'
+call mark_phase_safe
+
+:cleanup
+call close_all_files
+if armed=0 goto report
+call read_control
+if cmd_count=243 goto cleanup_done
+if cmd_count<>244 goto report
+sendln 'SYS_reg set 1087514332 2 243'
+:cleanup_done
+armed=0
+goto report
+
+:io_fail
+status=status+100
+goto cleanup
+
+:report
+call close_all_files
+fileopen fh 'C:\script\KS2F8080\RESULT.TXT' 0
+if fh<0 end
+sprintf2 line 'KS2F8080 STATUS=%d PHASE=%s RC=%d' status phase_name server_rc
+filewriteln fh line
+fileclose fh
+end
+
+:mark_phase
+filedelete 'C:\script\KS2F8080\PHASE.TXT'
+fileopen fh 'C:\script\KS2F8080\PHASE.TXT' 0
+if fh<0 goto io_fail
+sprintf2 line 'KS2F8080 PHASE=%s STATUS=%d RC=%d' phase_name status server_rc
+filewriteln fh line
+fileclose fh
+fh=-1
+return
+
+:mark_phase_safe
+filedelete 'C:\script\KS2F8080\PHASE.TXT'
+fileopen fh 'C:\script\KS2F8080\PHASE.TXT' 0
+if fh<0 return
+sprintf2 line 'KS2F8080 PHASE=%s STATUS=%d RC=%d' phase_name status server_rc
+filewriteln fh line
+fileclose fh
+fh=-1
+return
+
+:read_control
+trace_path='C:\script\KS2F8080\CTRL.BIN'
+addr=1087514328
+count=8
+call open_dump
+call readword
+cmd_table=rd
+call readword
+cmd_count=rd&65535
+call close_dump
+if cmd_table<>1092586496 goto io_fail
+return
+
+:open_dump
+filedelete trace_path
+filestat trace_path size
+if result=0 goto io_fail
+sprintf2 command 'SYS_md %d -s %d -f %s' addr count trace_path
+sendln command
+filestat trace_path size
+if result<>0 goto io_fail
+if size<>count goto io_fail
+fileopen fh trace_path 0
+if fh<0 goto io_fail
+return
+
+:close_dump
+if fh>=0 fileclose fh
+fh=-1
+return
+
+:close_all_files
+call close_dump
+if verify_fd>=0 fileclose verify_fd
+verify_fd=-1
+return
+
+:readword
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code rd byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte1 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte2 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:compare_dump
+filestat compare_path expected_size
+if result<>0 goto io_fail
+if expected_size<>count goto io_fail
+fileopen verify_fd compare_path 0
+if verify_fd<0 goto io_fail
+call open_dump
+index=0
+
+:compare_byte
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code actual_byte byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto io_fail
+str2code expected_byte byte_value
+if actual_byte<>expected_byte goto io_fail
+index=index+1
+if index<count goto compare_byte
+call close_all_files
+return

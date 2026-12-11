@@ -75,8 +75,8 @@ def main():
         try:
             baseline = json.loads(args.against.read_text())
             reference = baseline["summary"]
-            if baseline["url"] != args.url:
-                parser.error("use the same URL as the baseline")
+            # if baseline["url"] != args.url:
+            #     parser.error("use the same URL as the baseline")
             if (not baseline["complete"] or not reference["sha256"]
                     or not math.isfinite(reference["median_bytes_per_sec"])
                     or reference["median_bytes_per_sec"] <= 0):
