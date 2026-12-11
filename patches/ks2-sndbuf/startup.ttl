@@ -1,0 +1,239 @@
+; K-S2 1.20, compiled to CRLF by build_cards.py.
+; Probe is the source default. The apply card changes only this mode.
+apply=0
+status=10
+attempt=0
+fh=-1
+host=0
+fd=-1
+sock=0
+oldlimit=-1
+observed=-1
+write_rc=-1
+write_attempted=0
+trace_path='C:\script\KS2TCP\CHECK.BIN'
+
+filedelete 'C:\script\KS2TCP\RESULT.TXT'
+filestat 'C:\script\KS2TCP\RESULT.TXT' size
+if result=0 end
+filedelete 'C:\script\KS2TCP\ENTERED.TXT'
+fileopen fh 'C:\script\KS2TCP\ENTERED.TXT' 0
+if fh<0 end
+filewriteln fh 'KS2TCP TTL entered'
+fileclose fh
+fh=-1
+
+; Check ARM instructions that load and store the socket default.
+addr=1079903612
+count=12
+call open_dump
+call readword
+if rd<>-443394688 goto report
+call readword
+if rd<>-494739456 goto report
+call readword
+if rd<>-444313512 goto report
+call close_dump
+
+:wait_listener
+status=20
+addr=1087420388
+count=8
+call open_dump
+call readword
+host=rd
+call readword
+ready=rd
+call close_dump
+if ready=1 goto inspect
+attempt=attempt+1
+if attempt>=60 goto report
+mpause 1500
+goto wait_listener
+
+:inspect
+call inspect_listener
+oldlimit=rd
+observed=rd
+if oldlimit<>8192 goto report
+if apply=0 goto probe_ok
+saved_host=host
+saved_fd=fd
+saved_sock=sock
+
+; Recheck object identity before the sole RAM write.
+call inspect_listener
+status=53
+if host<>saved_host goto report
+if fd<>saved_fd goto report
+if sock<>saved_sock goto report
+if rd<>8192 goto report
+
+status=60
+target=sock+88
+sprintf2 command 'SYS_reg set %d 4 12288' target
+write_attempted=1
+sendln command
+write_rc=result
+
+; Check the same object again. A failed readback is never retried.
+call inspect_listener
+status=61
+observed=rd
+if host<>saved_host goto report
+if fd<>saved_fd goto report
+if sock<>saved_sock goto report
+if write_rc<>0 goto report
+if observed<>12288 goto report
+status=0
+goto report
+
+:probe_ok
+status=0
+goto report
+
+:inspect_listener
+status=30
+addr=1087420388
+count=8
+call open_dump
+call readword
+host=rd
+call readword
+if rd<>1 goto report
+call close_dump
+if host<1088137292 goto report
+if host>1088186324 goto report
+if (host&3)<>0 goto report
+
+; Confirm IPv4 port 80 and that all four HTTP slots are empty.
+status=31
+addr=host+4
+count=4
+call open_dump
+call readword
+if rd<>1342177792 goto report
+call close_dump
+addr=host+100
+count=12
+call open_dump
+call readword
+fd=rd
+if fd<0 goto report
+if fd>=64 goto report
+call readword
+if rd<>-1 goto report
+call readword
+if rd<>-1 goto report
+call close_dump
+
+; Resolve the live descriptor through the stock Treck table.
+status=40
+addr=1088136324
+count=4
+call open_dump
+call readword
+table=rd
+call close_dump
+if table<1088137292 goto report
+if table>1088186184 goto report
+if (table&3)<>0 goto report
+addr=table+fd*4
+call open_dump
+call readword
+sock=rd
+call close_dump
+if sock<1088137292 goto report
+if sock>1088185652 goto report
+if (sock&3)<>0 goto report
+
+status=41
+addr=sock+48
+count=8
+call open_dump
+call readword
+if (rd&8707)<>8195 goto report
+call readword
+; The bound socket keeps the network-order port, with normalized prefix bytes.
+if (rd&-65536)<>1342177280 goto report
+call close_dump
+addr=sock+64
+count=4
+call open_dump
+call readword
+if (rd&65535)<>518 goto report
+call close_dump
+addr=sock+184
+count=8
+call open_dump
+call readword
+if rd<>fd goto report
+call readword
+if rd<>4 goto report
+call close_dump
+addr=sock+784
+count=4
+call open_dump
+call readword
+if (rd&16711680)<>65536 goto report
+call close_dump
+
+status=50
+addr=sock+84
+count=12
+call open_dump
+call readword
+if rd<>0 goto report
+call readword
+limit=rd
+call readword
+if rd<>2048 goto report
+call close_dump
+rd=limit
+return
+
+:open_dump
+filedelete trace_path
+filestat trace_path size
+if result=0 goto io_fail
+sprintf2 command 'SYS_md %d -s %d -f %s' addr count trace_path
+sendln command
+filestat trace_path size
+if result<>0 goto io_fail
+if size<>count goto io_fail
+fileopen fh trace_path 0
+if fh<0 goto io_fail
+return
+
+:close_dump
+if fh>=0 fileclose fh
+fh=-1
+return
+
+:readword
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code rd byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte1 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte2 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:io_fail
+status=status+100
+
+:report
+call close_dump
+fileopen fh 'C:\script\KS2TCP\RESULT.TXT' 0
+if fh<0 end
+sprintf2 line 'KS2TCP MODE=%d STATUS=%d FD=%d OLD=%d READ=%d WRITE_TRIED=%d WRITE_RC=%d' apply status fd oldlimit observed write_attempted write_rc
+filewriteln fh line
+fileclose fh
+end

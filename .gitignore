@@ -2,6 +2,7 @@
 /firmware/
 /captures/
 /dumps/
+/temp/
 *.pcap
 *.pcapng
 *.cap
@@ -69,3 +70,6 @@ dist/
 .DS_Store
 Thumbs.db
 *.swp
+
+# References
+references/
