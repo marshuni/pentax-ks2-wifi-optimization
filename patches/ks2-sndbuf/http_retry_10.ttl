@@ -1,0 +1,201 @@
+; The builder calls this before the listener write.
+:delay_check_original
+status=70
+trace_path='C:\script\KS2TCP\WAITCODE.BIN'
+addr=1082708848
+count=12
+call open_dump
+call readword
+if rd<>167772162 goto report
+call readword
+delay_read=rd
+if rd<>-509607932 goto report
+call readword
+if rd<>-336778437 goto report
+call close_dump
+trace_path='C:\script\KS2TCP\CHECK.BIN'
+return
+
+; The ordinary 16 KiB path has completed the listener write and readback.
+:delay_apply
+status=71
+call delay_read_control
+if cmd_count<>243 goto report
+slot=cmd_table+cmd_count*36
+entry=(slot+67)&-32
+span=entry+340-slot
+if slot+span>cmd_table+9216 goto report
+if span<>392 goto report
+backup_path='C:\script\KS2TCP\WAITBACK.BIN'
+trace_path=backup_path
+addr=slot
+count=span
+call open_dump
+call close_dump
+
+status=72
+delay_armed=1
+sendln 'SYS_rcf C:\script\KS2WAIT\REG.TXT'
+call delay_read_control
+if cmd_count<>244 goto delay_cleanup
+
+status=73
+stage_path='C:\script\KS2WAIT\STAGE.BIN'
+sprintf2 command 'SYS_rcftb %s %d 340' stage_path entry
+sendln command
+trace_path='C:\script\KS2TCP\WAITSTG.BIN'
+addr=entry
+count=292
+compare_path=stage_path
+call delay_compare_dump
+
+status=74
+entry_pointer=entry+1
+sprintf2 command 'SYS_reg set %d 4 %d' slot entry_pointer
+sendln command
+if result<>0 goto delay_cleanup
+trace_path='C:\script\KS2TCP\WAITPTR.BIN'
+addr=slot
+count=4
+call open_dump
+call readword
+if rd<>entry_pointer goto delay_cleanup
+call close_dump
+
+status=75
+sendln 'KS2_WAIT C:\script\KS2WAIT\RETRY10.BIN'
+delay_rc=result
+trace_path='C:\script\KS2TCP\WAITCODE.BIN'
+addr=1082708852
+count=4
+call open_dump
+call readword
+delay_read=rd
+call close_dump
+if delay_rc<>1263743504 goto delay_cleanup
+if delay_read<>-476053494 goto delay_cleanup
+status=76
+
+:delay_cleanup
+delay_restoring=1
+call close_delay_files
+call delay_read_control
+if cmd_count=243 goto delay_restore_slot
+if cmd_count<>244 goto delay_cleanup_failed
+sendln 'SYS_reg set 1087514332 2 243'
+if result<>0 goto delay_cleanup_failed
+call delay_read_control
+if cmd_count<>243 goto delay_cleanup_failed
+
+:delay_restore_slot
+; Keep the entry disabled while restoring changed words in the staging span.
+fileopen verify_fd backup_path 0
+if verify_fd<0 goto delay_cleanup_failed
+trace_path='C:\script\KS2TCP\WAITCUR.BIN'
+addr=slot
+count=span
+call open_dump
+index=0
+
+:delay_restore_word
+call readword
+actual_word=rd
+call delay_read_saved_word
+if rd=actual_word goto delay_next_word
+word_addr=slot+index
+sprintf2 command 'SYS_reg set %d 4 %d' word_addr rd
+sendln command
+if result<>0 goto delay_cleanup_failed
+
+:delay_next_word
+index=index+4
+if index<span goto delay_restore_word
+call close_delay_files
+trace_path='C:\script\KS2TCP\WAITCLR.BIN'
+addr=slot
+count=span
+compare_path=backup_path
+call delay_compare_dump
+delay_armed=0
+cleanup=1
+if status=76 goto delay_ok
+goto report
+
+:delay_ok
+trace_path='C:\script\KS2TCP\CHECK.BIN'
+call inspect_listener
+status=78
+observed=rd
+if host<>saved_host goto report
+if fd<>saved_fd goto report
+if sock<>saved_sock goto report
+if observed<>16384 goto report
+status=0
+goto report
+
+:delay_cleanup_failed
+cleanup=-1
+status=77
+goto report
+
+:delay_error
+if delay_restoring=1 goto delay_cleanup_failed
+if delay_armed=1 goto delay_cleanup
+goto report
+
+:delay_read_control
+trace_path='C:\script\KS2TCP\WAITCTL.BIN'
+addr=1087514328
+count=8
+call open_dump
+call readword
+cmd_table=rd
+call readword
+cmd_count=rd&65535
+call close_dump
+if cmd_table<>1092586496 goto delay_error
+return
+
+:delay_compare_dump
+filestat compare_path expected_size
+if result<>0 goto delay_error
+if expected_size<>count goto delay_error
+fileopen verify_fd compare_path 0
+if verify_fd<0 goto delay_error
+call open_dump
+index=0
+
+:delay_compare_byte
+fileread fh 1 byte_value
+if result<>0 goto delay_error
+str2code actual_byte byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto delay_error
+str2code expected_byte byte_value
+if actual_byte<>expected_byte goto delay_error
+index=index+1
+if index<count goto delay_compare_byte
+call close_delay_files
+return
+
+:close_delay_files
+call close_dump
+if verify_fd>=0 fileclose verify_fd
+verify_fd=-1
+return
+
+:delay_read_saved_word
+fileread verify_fd 1 byte_value
+if result<>0 goto delay_cleanup_failed
+str2code rd byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto delay_cleanup_failed
+str2code byte1 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto delay_cleanup_failed
+str2code byte2 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto delay_cleanup_failed
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return

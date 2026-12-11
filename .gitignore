@@ -2,6 +2,7 @@
 /analysis/experiments/*/local/
 /firmware/local/
 /patches/ks2-sndbuf/local/
+/patches/references/
 /captures/
 /dumps/
 /temp/

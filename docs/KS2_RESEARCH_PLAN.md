@@ -2,7 +2,7 @@
 
 [离线调查与分析结果](../firmware/investigation/KS2_OFFLINE_INVESTIGATION.md)记录了 1.20 固件的解包、Ghidra 地址、1.10 抓包复算和后续验证路线。
 
-当前实机工作以 [12／16 KiB 双组实验](../analysis/experiments/ks2-v120-sndbuf-12-vs-16/README.md) 为准。本文保留历史调查与后续候选实验。
+Wi-Fi 性能优化暂缓，本文保留历史调查与后续候选实验。当前工作是验证 RAM Patch 基础设施。 [首轮交接](KS2_RAM_PATCH_HANDOFF.md) · [基础设施路线](KS2_RAM_PATCH_ROADMAP.md)
 
 ## 1. 任务背景与目标
 

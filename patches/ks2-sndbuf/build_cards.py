@@ -3,16 +3,22 @@
 
 import argparse
 import hashlib
+import struct
+import subprocess
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 PATCH_DIR = Path(__file__).resolve().parent
 SOURCE = PATCH_DIR / "startup.ttl"
 HTTP_SAMPLES = PATCH_DIR / "http_samples.ttl"
+RETRY_SCRIPT = PATCH_DIR / "http_retry_10.ttl"
+RETRY_ASSEMBLY = PATCH_DIR / "http_retry_10.s"
 LOCAL = PATCH_DIR / "local"
 REFERENCE = LOCAL / "references" / "pentax-ks2-filter-script"
 KEY_SHA256 = "0d622b3b4e26b183a0434f876f33cf56787c9b37c9b05e850f4be4a15c8ccf2d"
 MODEL_FILE = "00077860.551"
+STAGE_SHA256 = "bb3145a144011932db4f712712ad8893b3701654fd53cce2dccaad1c5c1cad77"
 
 
 def write_card(path, files):
@@ -23,12 +29,42 @@ def write_card(path, files):
             archive.writestr(info, payload, compress_type=ZIP_DEFLATED)
 
 
+def build_retry_files(reference):
+    stage = (reference / "script" / "KS2R68" / "K3STAGE.BIN").read_bytes()
+    if hashlib.sha256(stage).hexdigest() != STAGE_SHA256:
+        raise ValueError("K3STAGE.BIN differs from the inspected K-S2 reference")
+    with TemporaryDirectory(prefix="ks2-retry-") as scratch:
+        obj = Path(scratch) / "retry.o"
+        binary = obj.with_suffix(".bin")
+        subprocess.run(["llvm-mc-18", "--triple=armv7-none-eabi", "--filetype=obj",
+                        "-o", obj, RETRY_ASSEMBLY], check=True)
+        subprocess.run(["llvm-objcopy-18", "-O", "binary", "--only-section=.text",
+                        obj, binary], check=True)
+        code = binary.read_bytes()
+
+    # Match the reference stage's K2S3 envelope and checksum coverage.
+    header = bytearray(64)
+    total = len(header) + len(code)
+    if not code or total > 8144:
+        raise ValueError("retry helper size is outside the reference stage's bounds")
+    struct.pack_into("<4sIIII", header, 0, b"K2S3", 0x10000, total, 0, len(header))
+    struct.pack_into("<I", header, 48, 0x2000)
+    checksum = 0x811C9DC5
+    for byte in header[:12] + header[16:] + code:
+        checksum = ((checksum ^ byte) * 0x01000193) & 0xFFFFFFFF
+    struct.pack_into("<I", header, 12, checksum)
+    register = b"KS2_WAIT                        ,   0x4089b348\r\n"
+    return {"STAGE.BIN": stage, "REG.TXT": register, "RETRY10.BIN": bytes(header) + code}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size-kib", type=int, choices=(12, 16, 24, 32), default=12,
                         help="listener send queue target in KiB (default: 12)")
     parser.add_argument("--sample-http", action="store_true",
                         help="add bounded HTTP session snapshots to a separate 16 KiB apply card")
+    parser.add_argument("--http-retry-delay", type=int, choices=(10,),
+                        help="build the 16 KiB active HTTP retry delay experiment")
     parser.add_argument("--reference", type=Path, default=REFERENCE,
                         help="directory containing the owner's reference trigger files")
     parser.add_argument("--out", type=Path,
@@ -36,6 +72,8 @@ def main():
     args = parser.parse_args()
     if args.sample_http and args.size_kib != 16:
         parser.error("--sample-http requires --size-kib 16")
+    if args.http_retry_delay and (args.size_kib != 16 or args.sample_http):
+        parser.error("--http-retry-delay requires --size-kib 16 without HTTP sampling")
     try:
         key = (args.reference / "DEVELOP.MOD").read_bytes()
         enable = (args.reference / MODEL_FILE).read_bytes()
@@ -71,13 +109,42 @@ def main():
         apply += "\n" + HTTP_SAMPLES.read_text(encoding="ascii")
         directory += "-http-samples"
 
+    retry_files = {}
+    if args.http_retry_delay:
+        try:
+            retry_files = build_retry_files(args.reference)
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            parser.error(f"cannot build the HTTP retry payload: {error}")
+        for old, new in (
+            ("\napply=1\n", "\napply=1\ndelay_rc=-1\ndelay_read=0\ncleanup=0\n"
+             "delay_armed=0\ndelay_restoring=0\nverify_fd=-1\n"),
+            ("\nstatus=60\n", "\ncall delay_check_original\nstatus=60\n"),
+            ("\nif observed<>16384 goto report\nstatus=0\ngoto report\n",
+             "\nif observed<>16384 goto report\ngoto delay_apply\n"),
+            ("\nstatus=status+100\n", "\nstatus=status+100\ngoto delay_error\n"),
+            ("\n:report\ncall close_dump\n", "\n:report\ncall close_delay_files\n"),
+            ("\nfilewriteln fh line\nfileclose fh\nend\n",
+             "\nfilewriteln fh line\n"
+             "sprintf2 line 'KS2WAIT DELAY_ARG=10 CODE_READ=%d HELPER_RC=%d CLEANUP=%d' delay_read delay_rc cleanup\n"
+             "filewriteln fh line\nfileclose fh\nend\n"),
+        ):
+            if apply.count(old) != 1:
+                parser.error(f"expected exactly one retry insertion point: {old.strip()!r}")
+            apply = apply.replace(old, new, 1)
+        apply += "\n" + RETRY_SCRIPT.read_text(encoding="ascii")
+        directory += "-http-retry-10"
+
     out = args.out or LOCAL / "artifacts" / directory
     out.mkdir(parents=True, exist_ok=True)
     produced = []
-    for mode, script in (("probe", source), ("apply", apply)):
+    variants = [("apply", apply)] if retry_files else [("probe", source), ("apply", apply)]
+    for mode, script in variants:
         payload = script.replace("\n", "\r\n").encode("ascii")
         files = {"DEVELOP.MOD": key, MODEL_FILE: enable, "script/": b"",
                  "script/KS2TCP/": b"", "script/startup.ttl": payload}
+        if retry_files:
+            files["script/KS2WAIT/"] = b""
+            files.update({f"script/KS2WAIT/{name}": data for name, data in retry_files.items()})
         card = out / f"ks2-v120-sndbuf-{mode}.zip"
         write_card(card, files)
         produced.append(card)
@@ -85,9 +152,15 @@ def main():
             standalone = out / "startup.ttl"
             standalone.write_bytes(payload)
             produced.append(standalone)
-    script_off = out / "ks2-v120-sndbuf-script-off.zip"
-    write_card(script_off, {"DEVELOP.MOD": key, MODEL_FILE: b"[SCRIPT_EN_MODE DIS]\r\n"})
-    produced.append(script_off)
+    if retry_files:
+        for name, payload in retry_files.items():
+            path = out / name
+            path.write_bytes(payload)
+            produced.append(path)
+    else:
+        script_off = out / "ks2-v120-sndbuf-script-off.zip"
+        write_card(script_off, {"DEVELOP.MOD": key, MODEL_FILE: b"[SCRIPT_EN_MODE DIS]\r\n"})
+        produced.append(script_off)
     manifest = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
                        for path in sorted(produced))
     (out / "SHA256SUMS").write_text(manifest, encoding="ascii")
