@@ -3,6 +3,7 @@
 /firmware/local/
 /patches/ks2-sndbuf/local/
 /patches/ks2-ram-patch/local/
+/patches/ks2-http-accel/local/
 /patches/references/
 /captures/
 /dumps/

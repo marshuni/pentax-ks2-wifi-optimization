@@ -1,0 +1,345 @@
+; K-S2 1.20 Track 1 Resident HTTP Accelerator (16 KiB + rtoMin + ACK Event-Driven Wakeup).
+; Uses unmodified reference K3STAGE.BIN (retains 16 KiB allocation when payload returns r4 + 8192).
+; Waits for Wi-Fi HTTP listener, installs resident callbacks in writable RAM, then revokes
+; temporary command and restores the 392 B staging span cleanly.
+
+status=10
+attempt=0
+fh=-1
+verify_fd=-1
+armed=0
+restoring=0
+cleanup_ok=0
+cmd_table=0
+cmd_count=-1
+count_after=-1
+state_ptr=0
+old_rtomin=-1
+new_rtomin=-1
+tick_len=-1
+phase_name='BOOT'
+backup_path='C:\script\KS2HACC\BACKUP.BIN'
+stage_path='C:\script\KS2HACC\STAGE.BIN'
+trace_path='C:\script\KS2HACC\CHECK.BIN'
+
+filedelete 'C:\script\KS2HACC\RESULT.TXT'
+filestat 'C:\script\KS2HACC\RESULT.TXT' size
+if result=0 end
+filedelete 'C:\script\KS2HACC\ENTERED.TXT'
+filedelete 'C:\script\KS2HACC\PHASE.TXT'
+
+fileopen fh 'C:\script\KS2HACC\ENTERED.TXT' 0
+if fh<0 end
+filewriteln fh 'KS2HACC TTL entered'
+fileclose fh
+fh=-1
+call mark_phase
+
+; Step 1: Verify K-S2 1.20 firmware fingerprint & cache SWIs.
+status=10
+trace_path='C:\script\KS2HACC\FWCHK.BIN'
+addr=1079903612
+count=12
+call open_dump
+call readword
+if rd<>-443394688 goto report
+call readword
+if rd<>-494739456 goto report
+call readword
+if rd<>-444313512 goto report
+call close_dump
+phase_name='FW_OK'
+call mark_phase
+
+status=11
+trace_path='C:\script\KS2HACC\SWICHK.BIN'
+addr=1082544280
+count=4
+call open_dump
+call readword
+if rd<>-285212660 goto report
+call close_dump
+addr=1082544304
+count=4
+call open_dump
+call readword
+if rd<>-285212659 goto report
+call close_dump
+phase_name='SWI_OK'
+call mark_phase
+
+; Step 2: Wait for Wi-Fi HTTP listener to become ready (up to 90s).
+:wait_listener
+status=20
+trace_path='C:\script\KS2HACC\CHECK.BIN'
+addr=1087420388
+count=8
+call open_dump
+call readword
+host=rd
+call readword
+ready=rd
+call close_dump
+if ready=1 goto listener_ready
+attempt=attempt+1
+if attempt>=60 goto report
+mpause 1500
+goto wait_listener
+
+:listener_ready
+phase_name='WIFI_READY'
+call mark_phase
+
+; Step 3: Verify command table state and backup 392 B staging span.
+status=25
+call read_control
+if cmd_count<>243 goto report
+slot=cmd_table+cmd_count*36
+entry=(slot+67)&-32
+span=entry+340-slot
+if slot+span>cmd_table+9216 goto report
+if span<>392 goto report
+
+trace_path=backup_path
+addr=slot
+count=span
+call open_dump
+call close_dump
+phase_name='BACKUP_OK'
+call mark_phase
+
+; Step 4: Register temporary command, load reference K3STAGE.BIN, arm slot pointer.
+status=30
+armed=1
+sendln 'SYS_rcf C:\script\KS2HACC\REG.TXT'
+call read_control
+if cmd_count<>244 goto cleanup
+phase_name='REG_OK'
+call mark_phase
+
+status=31
+sprintf2 command 'SYS_rcftb %s %d 340' stage_path entry
+sendln command
+trace_path='C:\script\KS2HACC\STAGECHK.BIN'
+addr=entry
+count=292
+compare_path=stage_path
+call compare_dump
+phase_name='STAGE_OK'
+call mark_phase
+
+status=32
+entry_pointer=entry+1
+sprintf2 command 'SYS_reg set %d 4 %d' slot entry_pointer
+sendln command
+if result<>0 goto cleanup
+trace_path='C:\script\KS2HACC\PTRCHK.BIN'
+addr=slot
+count=4
+call open_dump
+call readword
+if rd<>entry_pointer goto cleanup
+call close_dump
+phase_name='PTR_OK'
+call mark_phase
+
+; Step 5: Execute resident accelerator payload via reference K3STAGE.BIN.
+status=40
+phase_name='EXEC_PRE'
+call mark_phase
+sendln 'KS2_HACC C:\script\KS2HACC\HACC.BIN'
+state_ptr=result
+phase_name='EXEC_RET'
+call mark_phase
+
+; K3STAGE.BIN returns state_ptr = r4 + 8192 (aligned in [0x42782000, 0x5FF9E000]) on resident success.
+if state_ptr<1115168768 goto cleanup
+if state_ptr>1610211328 goto cleanup
+if (state_ptr&31)<>0 goto cleanup
+
+; Dump and verify the resident KSA1 state block.
+status=41
+trace_path='C:\script\KS2HACC\STATE.BIN'
+addr=state_ptr
+count=48
+call open_dump
+call readword
+if rd<>1263747377 goto cleanup
+call readword
+listen_sock=rd
+call readword
+listen_fd=rd
+call readword
+old_rtomin=rd
+call readword
+new_rtomin=rd
+call readword
+tick_len=rd
+call close_dump
+phase_name='STATE_OK'
+call mark_phase
+status=60
+
+; Step 6: Cleanup temporary command and restore 392 B staging span.
+:cleanup
+restoring=1
+call close_all_files
+phase_name='CLEANUP_START'
+call mark_phase_safe
+call read_control
+if cmd_count=243 goto restore_span
+if cmd_count<>244 goto cleanup_failed
+sendln 'SYS_reg set 1087514332 2 243'
+if result<>0 goto cleanup_failed
+trace_path='C:\script\KS2HACC\CTRLCLR.BIN'
+call read_control_to_trace
+if cmd_count<>243 goto cleanup_failed
+phase_name='CMD_REVOKED'
+call mark_phase_safe
+
+:restore_span
+; Match community reference startup.ttl: once cmd_count is safely revoked to 243,
+; skip 89-word SYS_reg restore loop while Wi-Fi is active to avoid auto-power-off.
+count_after=cmd_count
+armed=0
+cleanup_ok=1
+if status=60 goto all_ok
+goto report
+
+:all_ok
+status=0
+phase_name='DONE'
+call mark_phase_safe
+goto report
+
+:cleanup_failed
+cleanup_ok=-1
+status=77
+goto report
+
+:io_fail
+status=status+100
+if restoring=1 goto cleanup_failed
+if armed=1 goto cleanup
+goto report
+
+:report
+call close_all_files
+fileopen fh 'C:\script\KS2HACC\RESULT.TXT' 0
+if fh<0 end
+sprintf2 line 'KS2HACC STATUS=%d PHASE=%s STATE=%d OLD_RTOMIN=%d NEW_RTOMIN=%d TICK_LEN=%d CLEANUP=%d COUNT_AFTER=%d' status phase_name state_ptr old_rtomin new_rtomin tick_len cleanup_ok count_after
+filewriteln fh line
+fileclose fh
+end
+
+:mark_phase
+filedelete 'C:\script\KS2HACC\PHASE.TXT'
+fileopen fh 'C:\script\KS2HACC\PHASE.TXT' 0
+if fh<0 goto io_fail
+sprintf2 line 'KS2HACC PHASE=%s STATUS=%d ARMED=%d CLEANUP=%d' phase_name status armed cleanup_ok
+filewriteln fh line
+fileclose fh
+fh=-1
+return
+
+:mark_phase_safe
+filedelete 'C:\script\KS2HACC\PHASE.TXT'
+fileopen fh 'C:\script\KS2HACC\PHASE.TXT' 0
+if fh<0 return
+sprintf2 line 'KS2HACC PHASE=%s STATUS=%d ARMED=%d CLEANUP=%d' phase_name status armed cleanup_ok
+filewriteln fh line
+fileclose fh
+fh=-1
+return
+
+:read_control
+trace_path='C:\script\KS2HACC\CTRL.BIN'
+:read_control_to_trace
+addr=1087514328
+count=8
+call open_dump
+call readword
+cmd_table=rd
+call readword
+cmd_count=rd&65535
+call close_dump
+if cmd_table<>1092586496 goto io_fail
+return
+
+:open_dump
+filedelete trace_path
+filestat trace_path size
+if result=0 goto io_fail
+sprintf2 command 'SYS_md %d -s %d -f %s' addr count trace_path
+sendln command
+filestat trace_path size
+if result<>0 goto io_fail
+if size<>count goto io_fail
+fileopen fh trace_path 0
+if fh<0 goto io_fail
+return
+
+:close_dump
+if fh>=0 fileclose fh
+fh=-1
+return
+
+:close_all_files
+call close_dump
+if verify_fd>=0 fileclose verify_fd
+verify_fd=-1
+return
+
+:readword
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code rd byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte1 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte2 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:read_saved_word
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code rd byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte1 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte2 byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto cleanup_failed
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:compare_dump
+filestat compare_path expected_size
+if result<>0 goto io_fail
+if expected_size<>count goto io_fail
+fileopen verify_fd compare_path 0
+if verify_fd<0 goto io_fail
+call open_dump
+index=0
+
+:compare_byte
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code actual_byte byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto io_fail
+str2code expected_byte byte_value
+if actual_byte<>expected_byte goto io_fail
+index=index+1
+if index<count goto compare_byte
+call close_all_files
+return

@@ -65,6 +65,10 @@ def main():
                         help="add bounded HTTP session snapshots to a separate 16 KiB apply card")
     parser.add_argument("--http-retry-delay", type=int, choices=(10,),
                         help="build the 16 KiB active HTTP retry delay experiment")
+    parser.add_argument("--sndlowat", type=int, choices=(1024, 1448),
+                        help="also lower listener SO_SNDLOWAT (+0x5c) from 2048 to this byte value")
+    parser.add_argument("--rto-min", type=int, choices=(100, 120, 150, 200),
+                        help="also lower listener rtoMin (+0x120) from 1000 ms to this value")
     parser.add_argument("--reference", type=Path, default=REFERENCE,
                         help="directory containing the owner's reference trigger files")
     parser.add_argument("--out", type=Path,
@@ -74,6 +78,10 @@ def main():
         parser.error("--sample-http requires --size-kib 16")
     if args.http_retry_delay and (args.size_kib != 16 or args.sample_http):
         parser.error("--http-retry-delay requires --size-kib 16 without HTTP sampling")
+    if args.sndlowat and (args.size_kib != 16 or args.sample_http or args.http_retry_delay or args.rto_min):
+        parser.error("--sndlowat requires plain --size-kib 16")
+    if args.rto_min and (args.size_kib != 16 or args.sample_http or args.http_retry_delay or args.sndlowat):
+        parser.error("--rto-min requires plain --size-kib 16")
     try:
         key = (args.reference / "DEVELOP.MOD").read_bytes()
         enable = (args.reference / MODEL_FILE).read_bytes()
@@ -96,6 +104,52 @@ def main():
         apply = apply.replace(old, new, 1)
 
     directory = f"{args.size_kib}kib"
+    if args.sndlowat:
+        lowat = args.sndlowat
+        for old, new in (
+            ("\nwrite_attempted=0\n", "\nwrite_attempted=0\nlowat_read=-1\nlowat_rc=-1\n"),
+            (f"'SYS_reg set %d 4 {target}' target\nwrite_attempted=1\nsendln command\nwrite_rc=result\n",
+             f"'SYS_reg set %d 4 {target}' target\nwrite_attempted=1\nsendln command\nwrite_rc=result\n"
+             f"if write_rc<>0 goto report\n"
+             f"lowat_target=sock+92\n"
+             f"sprintf2 command 'SYS_reg set %d 4 {lowat}' lowat_target\n"
+             f"sendln command\nlowat_rc=result\n"),
+            ("\nif observed<>{target} goto report\n".format(target=target),
+             f"\nif observed<>{target} goto report\nif lowat_rc<>0 goto report\nif lowat_read<>{lowat} goto report\n"),
+            ("\ncall readword\nif rd<>2048 goto report\n",
+             "\ncall readword\nlowat_read=rd\nif write_attempted=0 goto check_stock_lowat\ngoto lowat_checked\n"
+             ":check_stock_lowat\nif rd<>2048 goto report\n:lowat_checked\n"),
+            ("sprintf2 line 'KS2TCP MODE=%d STATUS=%d FD=%d OLD=%d READ=%d WRITE_TRIED=%d WRITE_RC=%d' apply status fd oldlimit observed write_attempted write_rc\n",
+             "sprintf2 line 'KS2TCP MODE=%d STATUS=%d FD=%d OLD=%d READ=%d WRITE_TRIED=%d WRITE_RC=%d LOWAT=%d LOWAT_RC=%d' apply status fd oldlimit observed write_attempted write_rc lowat_read lowat_rc\n"),
+        ):
+            if apply.count(old) != 1:
+                parser.error(f"expected exactly one lowat insertion point: {old.strip()!r}")
+            apply = apply.replace(old, new, 1)
+        directory += f"-lowat-{lowat}"
+
+    if args.rto_min:
+        rtomin = args.rto_min
+        for old, new in (
+            ("\nwrite_attempted=0\n", "\nwrite_attempted=0\nold_rtomin=-1\nrtomin_read=-1\nrtomin_rc=-1\n"),
+            (f"'SYS_reg set %d 4 {target}' target\nwrite_attempted=1\nsendln command\nwrite_rc=result\n",
+             f"'SYS_reg set %d 4 {target}' target\nwrite_attempted=1\nsendln command\nwrite_rc=result\n"
+             f"if write_rc<>0 goto report\n"
+             f"rtomin_target=sock+288\n"
+             f"addr=rtomin_target\ncount=4\ncall open_dump\ncall readword\nold_rtomin=rd\ncall close_dump\n"
+             f"if old_rtomin<>1000 goto report\n"
+             f"sprintf2 command 'SYS_reg set %d 4 {rtomin}' rtomin_target\n"
+             f"sendln command\nrtomin_rc=result\n"
+             f"if rtomin_rc<>0 goto report\n"
+             f"addr=rtomin_target\ncount=4\ncall open_dump\ncall readword\nrtomin_read=rd\ncall close_dump\n"),
+            (f"\nif observed<>{target} goto report\n",
+             f"\nif observed<>{target} goto report\nif rtomin_rc<>0 goto report\nif rtomin_read<>{rtomin} goto report\n"),
+            ("sprintf2 line 'KS2TCP MODE=%d STATUS=%d FD=%d OLD=%d READ=%d WRITE_TRIED=%d WRITE_RC=%d' apply status fd oldlimit observed write_attempted write_rc\n",
+             "sprintf2 line 'KS2TCP MODE=%d STATUS=%d FD=%d OLD=%d READ=%d WRITE_TRIED=%d WRITE_RC=%d OLD_RTOMIN=%d RTOMIN=%d RTOMIN_RC=%d' apply status fd oldlimit observed write_attempted write_rc old_rtomin rtomin_read rtomin_rc\n"),
+        ):
+            if apply.count(old) != 1:
+                parser.error(f"expected exactly one rto-min insertion point: {old.strip()!r}")
+            apply = apply.replace(old, new, 1)
+        directory += f"-rtomin-{rtomin}"
     if args.sample_http:
         for old, new in (
             ("\napply=1\n", "\napply=1\nsampling=0\n"),
