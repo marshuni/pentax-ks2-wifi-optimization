@@ -1,0 +1,214 @@
+; K-S2 1.20 Wi-Fi Turbo Release (Dual-Route: Port 80 Native Accel + Port 8080 Fast Server).
+; Designed for normal daily camera use:
+;   - Verifies K-S2 1.20 firmware fingerprint, cache SWIs, and command table before arming.
+;   - Uses unmodified reference K3STAGE.BIN; cleans up temporary check files on SD card.
+;   - Launches WIFITURB.BIN which immediately revokes the temp command (244 -> 243),
+;     sleeps silently with zero SD I/O while Wi-Fi is OFF, and automatically accelerates
+;     both port 80 and port 8080 across unlimited Wi-Fi ON/OFF cycles.
+
+status=10
+fh=-1
+verify_fd=-1
+armed=0
+cmd_table=0
+cmd_count=-1
+daemon_rc=-1
+phase_name='BOOT'
+stage_path='C:\script\KS2WIFI\STAGE.BIN'
+trace_path='C:\script\KS2WIFI\CHECK.BIN'
+
+filedelete 'C:\script\KS2WIFI\STATUS.TXT'
+
+; Step 1: Verify K-S2 1.20 firmware fingerprint & cache SWIs.
+status=10
+trace_path='C:\script\KS2WIFI\FWCHK.BIN'
+addr=1079903612
+count=12
+call open_dump
+call readword
+if rd<>-443394688 goto report_err
+call readword
+if rd<>-494739456 goto report_err
+call readword
+if rd<>-444313512 goto report_err
+call close_dump
+filedelete 'C:\script\KS2WIFI\FWCHK.BIN'
+phase_name='FW_OK'
+
+status=11
+trace_path='C:\script\KS2WIFI\SWICHK.BIN'
+addr=1082544280
+count=4
+call open_dump
+call readword
+if rd<>-285212660 goto report_err
+call close_dump
+addr=1082544304
+count=4
+call open_dump
+call readword
+if rd<>-285212659 goto report_err
+call close_dump
+filedelete 'C:\script\KS2WIFI\SWICHK.BIN'
+phase_name='SWI_OK'
+
+; Step 2: Verify command table state (cmd_table=0x411F8C00, cmd_count=243).
+status=25
+call read_control
+if cmd_count<>243 goto report_err
+slot=cmd_table+cmd_count*36
+entry=(slot+67)&-32
+span=entry+340-slot
+if slot+span>cmd_table+9216 goto report_err
+if span<>392 goto report_err
+
+; Step 3: Register temporary command, load unmodified K3STAGE.BIN, verify, arm slot pointer.
+status=30
+armed=1
+sendln 'SYS_rcf C:\script\KS2WIFI\REG.TXT'
+call read_control
+if cmd_count<>244 goto cleanup_err
+phase_name='REG_OK'
+
+status=31
+sprintf2 command 'SYS_rcftb %s %d 340' stage_path entry
+sendln command
+trace_path='C:\script\KS2WIFI\STAGECHK.BIN'
+addr=entry
+count=292
+compare_path=stage_path
+call compare_dump
+filedelete 'C:\script\KS2WIFI\STAGECHK.BIN'
+phase_name='STAGE_OK'
+
+status=32
+entry_pointer=entry+1
+sprintf2 command 'SYS_reg set %d 4 %d' slot entry_pointer
+sendln command
+if result<>0 goto cleanup_err
+trace_path='C:\script\KS2WIFI\PTRCHK.BIN'
+addr=slot
+count=4
+call open_dump
+call readword
+if rd<>entry_pointer goto cleanup_err
+call close_dump
+filedelete 'C:\script\KS2WIFI\PTRCHK.BIN'
+filedelete 'C:\script\KS2WIFI\CTRL.BIN'
+phase_name='ACTIVE'
+
+; Write single clean boot status file before entering silent DRAM daemon.
+fileopen fh 'C:\script\KS2WIFI\STATUS.TXT' 0
+if fh<0 goto launch_daemon
+filewriteln fh 'KS2WIFI STATUS=ACTIVE FW=1.20 ROUTES=80+8080'
+fileclose fh
+fh=-1
+
+:launch_daemon
+; Step 4: Enter unified dual-route daemon (runs silently until power-off).
+status=40
+sendln 'KS2_WIFI C:\script\KS2WIFI\WIFITURB.BIN'
+daemon_rc=result
+phase_name='EXITED'
+goto cleanup_err
+
+:cleanup_err
+call close_all_files
+if armed=0 goto report_err
+call read_control
+if cmd_count=243 goto cleanup_done
+if cmd_count<>244 goto report_err
+sendln 'SYS_reg set 1087514332 2 243'
+:cleanup_done
+armed=0
+filedelete 'C:\script\KS2WIFI\CTRL.BIN'
+goto report_err
+
+:io_fail
+status=status+100
+goto cleanup_err
+
+:report_err
+call close_all_files
+filedelete 'C:\script\KS2WIFI\STATUS.TXT'
+fileopen fh 'C:\script\KS2WIFI\STATUS.TXT' 0
+if fh<0 end
+sprintf2 line 'KS2WIFI STATUS=ERR CODE=%d PHASE=%s RC=%d' status phase_name daemon_rc
+filewriteln fh line
+fileclose fh
+end
+
+:read_control
+trace_path='C:\script\KS2WIFI\CTRL.BIN'
+addr=1087514328
+count=8
+call open_dump
+call readword
+cmd_table=rd
+call readword
+cmd_count=rd&65535
+call close_dump
+if cmd_table<>1092586496 goto io_fail
+return
+
+:open_dump
+filedelete trace_path
+filestat trace_path size
+if result=0 goto io_fail
+sprintf2 command 'SYS_md %d -s %d -f %s' addr count trace_path
+sendln command
+filestat trace_path size
+if result<>0 goto io_fail
+if size<>count goto io_fail
+fileopen fh trace_path 0
+if fh<0 goto io_fail
+return
+
+:close_dump
+if fh>=0 fileclose fh
+fh=-1
+return
+
+:close_all_files
+call close_dump
+if verify_fd>=0 fileclose verify_fd
+verify_fd=-1
+return
+
+:readword
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code rd byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte1 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte2 byte_value
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code byte3 byte_value
+rd=rd+byte1*256+byte2*65536+byte3*16777216
+return
+
+:compare_dump
+filestat compare_path expected_size
+if result<>0 goto io_fail
+if expected_size<>count goto io_fail
+fileopen verify_fd compare_path 0
+if verify_fd<0 goto io_fail
+call open_dump
+index=0
+
+:compare_byte
+fileread fh 1 byte_value
+if result<>0 goto io_fail
+str2code actual_byte byte_value
+fileread verify_fd 1 byte_value
+if result<>0 goto io_fail
+str2code expected_byte byte_value
+if actual_byte<>expected_byte goto io_fail
+index=index+1
+if index<count goto compare_byte
+call close_all_files
+return
