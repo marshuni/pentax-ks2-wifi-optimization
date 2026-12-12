@@ -7,15 +7,10 @@ import argparse
 import hashlib
 import json
 import subprocess
-import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-PATCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = PATCH_DIR.parent.parent
-sys.path.insert(0, str(REPO_ROOT / "patches" / "ks2-ram-patch"))
-
-from ks2_patch_lib import (  # noqa: E402
+from card_format import (
     KEY_SHA256,
     MODEL_FILE,
     REF_STAGE_SHA256,
@@ -23,7 +18,11 @@ from ks2_patch_lib import (  # noqa: E402
     write_card,
 )
 
+PATCH_DIR = Path(__file__).resolve().parent
+REPO_ROOT = PATCH_DIR.parent.parent
 RELEASE_VERSION = "v1.0"
+PACKAGE_NAME = f"ks2-v120-wifi-turbo-{RELEASE_VERSION}"
+DAILY_ARCHIVE = f"{PACKAGE_NAME}-daily.zip"
 DEFAULT_REFERENCE = REPO_ROOT / "patches" / "references"
 DEFAULT_OUT = PATCH_DIR / "local" / "release"
 TEMP_CMD_NAME = "KS2_WIFI"
@@ -139,18 +138,28 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--with-script-mode-cards",
+        action="store_true",
+        help="also generate separate one-time script-enable and script-disable cards",
+    )
     args = parser.parse_args()
 
-    key = (args.reference / "DEVELOP.MOD").read_bytes()
-    enable = (args.reference / MODEL_FILE).read_bytes()
-    ref_stage = (args.reference / "script" / "KS2R68" / "K3STAGE.BIN").read_bytes()
+    try:
+        ref_stage = (args.reference / "script" / "KS2R68" / "K3STAGE.BIN").read_bytes()
+        if args.with_script_mode_cards:
+            key = (args.reference / "DEVELOP.MOD").read_bytes()
+            enable = (args.reference / MODEL_FILE).read_bytes()
+    except OSError as exc:
+        parser.error(str(exc))
 
-    if hashlib.sha256(key).hexdigest() != KEY_SHA256:
-        parser.error("DEVELOP.MOD differs from inspected K-S2 reference")
-    if enable != b"[SCRIPT_EN_MODE EN]\r\n":
-        parser.error("00077860.551 must contain only SCRIPT_EN_MODE EN")
     if hashlib.sha256(ref_stage).hexdigest() != REF_STAGE_SHA256:
         parser.error("K3STAGE.BIN differs from inspected K-S2 reference")
+    if args.with_script_mode_cards:
+        if hashlib.sha256(key).hexdigest() != KEY_SHA256:
+            parser.error("DEVELOP.MOD differs from inspected K-S2 reference")
+        if enable != b"[SCRIPT_EN_MODE EN]\r\n":
+            parser.error("00077860.551 must contain only SCRIPT_EN_MODE EN")
 
     code = compile_pic_c(PATCH_DIR / "wifi_turbo.c")
     payload_bin = wrap_k2s3(code)
@@ -161,8 +170,6 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
 
     card_files = {
-        "DEVELOP.MOD": key,
-        MODEL_FILE: enable,
         "script/": b"",
         "script/KS2WIFI/": b"",
         "script/startup.ttl": ttl_bytes,
@@ -171,15 +178,17 @@ def main() -> None:
         "script/KS2WIFI/WIFITURB.BIN": payload_bin,
     }
 
-    produced: list[Path] = []
-    main_zip = out / f"ks2-v120-wifi-turbo-{RELEASE_VERSION}.zip"
+    main_zip = out / DAILY_ARCHIVE
     write_card(main_zip, card_files)
-    produced.append(main_zip)
+    archives = [main_zip]
 
-    off_zip = out / f"ks2-v120-wifi-turbo-{RELEASE_VERSION}-script-off.zip"
-    write_card(off_zip, {"DEVELOP.MOD": key, MODEL_FILE: b"[SCRIPT_EN_MODE DIS]\r\n"})
-    produced.append(off_zip)
+    if args.with_script_mode_cards:
+        for mode, command in (("on", enable), ("off", b"[SCRIPT_EN_MODE DIS]\r\n")):
+            archive = out / f"{PACKAGE_NAME}-script-{mode}.zip"
+            write_card(archive, {"DEVELOP.MOD": key, MODEL_FILE: command})
+            archives.append(archive)
 
+    produced = archives.copy()
     for name, data in (
         ("startup.ttl", ttl_bytes),
         ("STAGE.BIN", ref_stage),
@@ -191,7 +200,7 @@ def main() -> None:
         produced.append(p)
 
     manifest = {
-        "package_name": f"ks2-v120-wifi-turbo-{RELEASE_VERSION}",
+        "package_name": PACKAGE_NAME,
         "version": RELEASE_VERSION,
         "firmware": "K-S2 1.20",
         "model_file": MODEL_FILE,
@@ -227,16 +236,13 @@ def main() -> None:
         },
         "lifecycle": {
             "standby": "Silent ARM dly_tsk(50) while Wi-Fi OFF (zero SD I/O, zero LED blink)",
-            "multi_cycle": "Supports unlimited Wi-Fi ON/OFF cycles per power session; frees 128 KiB DRAM when Wi-Fi OFF",
+            "multi_cycle": "Rearms on Wi-Fi ON; frees the 128 KiB read buffer when Wi-Fi is OFF",
             "temp_cmd_revocation": "Immediate 244 -> 243 on ARM entry",
         },
         "code_size": len(code),
         "payload_size": len(payload_bin),
         "payload_sha256": hashlib.sha256(payload_bin).hexdigest(),
-        "archives": {
-            main_zip.name: hashlib.sha256(main_zip.read_bytes()).hexdigest(),
-            off_zip.name: hashlib.sha256(off_zip.read_bytes()).hexdigest(),
-        },
+        "archives": {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in archives},
     }
     manifest_path = out / "build-manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")

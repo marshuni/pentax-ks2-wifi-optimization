@@ -1,12 +1,6 @@
 # Pentax K-S2 仓库工作指南
 
-## 当前工作
-
-- RAM Patch 基础设施是当前主题。接手先读 [首轮交接](docs/KS2_RAM_PATCH_HANDOFF.md)、[基础设施路线](docs/KS2_RAM_PATCH_ROADMAP.md) 和 [10 ms 失败记录](analysis/experiments/ks2-v120-retry-10/README.md)。
-- 性能优化暂缓。`analysis/experiments/ks2-v120-sndbuf-16kib-repro/` 为原位归档，保留既有数据、路径和引用。RAM Patch 后续实验使用 `analysis/experiments/ks2-v120-ram-patch/`。
-
-## 目录与验证
-
-- `analysis/` 存放实验、结果和分析脚本，`firmware/` 存放固件和 Ghidra 分析，`patches/` 存放补丁源码、构建工具和操作说明。使用主机本地的 `patches/references/` 作为外部参考输入。保留原件并记录校验值，按现有 Git 忽略规则存放原始转储、抓包和生成卡包。
-- 先核对 Git 状态并保留已有改动。明确区分静态分析、离线验证和实机证据。地址、指令集、区域权限和返回协议以对应固件及实际装载链为准。验证启动器行为时须经过启动器本身。
-- 首轮只测空载荷和已知可写 RAM。验证临时命令回收及暂存区恢复后再扩大范围。实机操作由机身操作者执行。保留失败现场，避免重复使用已导致挂起的卡包。
+- 正式版 Wi-Fi Turbo 的源码、构建、离线验证和使用文档位于 `patches/ks2-wifi-turbo/`。对外发布使用 `main`。`dev` 保留实验、固件调查与阶段性文档。分别维护两个分支，发布时按正式内容清单同步。
+- 调查历史时先查[研究归档](README.md)、[RAM Patch 实机记录](analysis/experiments/ks2-v120-ram-patch/README.md)和[合并版验收记录](analysis/experiments/ks2-v120-wifi-turbo-v1.md)。保留实验路径、既有数据与校验记录。10 ms 失败现场保留供诊断。
+- `analysis/` 存放实验、结果与分析脚本，`firmware/` 存放静态分析，`patches/` 存放补丁与构建工具。社区参考原件置于本地 `patches/references/`。参考原件、固件镜像、原始转储、抓包和生成卡包遵循现有 Git 忽略规则。
+- 先核对 Git 状态，保留已有改动。明确区分静态分析、离线仿真和实机证据。验证启动行为时经过实际启动器，机身操作由机身操作者执行。

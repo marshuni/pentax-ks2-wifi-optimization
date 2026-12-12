@@ -1,8 +1,8 @@
-# Pentax K-S2 固件逆向与 Wi-Fi 传输性能优化
+# Pentax K-S2 Wi-Fi 传输性能研究计划归档
 
 [离线调查与分析结果](../firmware/investigation/KS2_OFFLINE_INVESTIGATION.md)记录了 1.20 固件的解包、Ghidra 地址、1.10 抓包复算和后续验证路线。
 
-Wi-Fi 性能优化暂缓，本文保留历史调查与后续候选实验。当前工作是验证 RAM Patch 基础设施。 [首轮交接](KS2_RAM_PATCH_HANDOFF.md) · [基础设施路线](KS2_RAM_PATCH_ROADMAP.md)
+本文保留早期调查与当时提出的候选实验。后续工作见 [RAM Patch 路线归档](KS2_RAM_PATCH_ROADMAP.md)和 [Wi-Fi Turbo v1.0 验收记录](../analysis/experiments/ks2-v120-wifi-turbo-v1.md)。
 
 ## 1. 任务背景与目标
 
@@ -43,7 +43,7 @@ Wi-Fi 性能优化暂缓，本文保留历史调查与后续候选实验。当�
 
 **证据边界：** 8688 B 是接收窗口、典型突发量和客户端观测在途量的共同特征，但相机接收窗口不直接限制其发送方向。尚未证明发送缓冲区大小、真实发送周期或协议栈类型。Managed Mode 抓包及 GRO 可能影响记录大小和时间分布；没有观察到 TCP 重传不等于没有无线重传。上述统计应由本地分析脚本复现。
 
-## 3. 待验证假设
+## 3. 立项时提出的假设
 
 | 假设 | 验证方向 |
 |---|---|
@@ -54,7 +54,7 @@ Wi-Fi 性能优化暂缓，本文保留历史调查与后续候选实验。当�
 
 不预设 lwIP、NetX 等协议栈，也不预设 TCP/IP 运行在主处理器上。应区分主处理器实现与独立 Wi-Fi 模块卸载实现。PRIME M II 的图像处理能力不能直接换算为通用 CPU 性能；CPU 架构、主频、RAM、Flash、网络内存池余量均待确认。
 
-## 4. 执行计划
+## 4. 原定实验计划
 
 ### 补充黑盒实验
 
@@ -110,6 +110,6 @@ curl --noproxy '*' -fsS -o /dev/null \
 - [pentax-kp-fw](https://github.com/sinu0/pentax-kp-fw)、[pentax-rom](https://github.com/hcarvalhoalves/pentax-rom)、[pentax-kp-fw-notes](https://github.com/t6n55-bot/pentax-kp-fw-notes/)（KP 解包、模拟、RAM 加载相关待核实线索）
 - [K-S1 拆机及恢复讨论](https://www.pentaxforums.com/forums/184-pentax-k-s1-k-s2/490988-has-anyone-disassembled-k-s1.html)（刷机风险线索）
 
-## 6. 仓库组织与交付要求
+## 6. 初期仓库组织与交付要求
 
 仓库入口列出了分析数据、固件分析和补丁构建工具。原始资料放在各自的 Git 忽略目录。 [仓库目录](../README.md)

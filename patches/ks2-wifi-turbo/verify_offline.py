@@ -20,27 +20,17 @@ startup.ttl in an instruction-accurate ARMv7/Thumb-2 emulator across:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
-import importlib.util
 import json
 import struct
 import subprocess
 import sys
 from pathlib import Path
-from zipfile import ZipFile
+from tempfile import TemporaryDirectory
 
-PATCH_DIR = Path(__file__).resolve().parent
-REPO_ROOT = PATCH_DIR.parent.parent
-RELEASE_DIR = PATCH_DIR / "local" / "release"
-
-sys.path.insert(0, str(REPO_ROOT / "patches" / "ks2-ram-patch"))
-import verify_offline as rp  # noqa: E402
-
-_f8080_spec = importlib.util.spec_from_file_location(
-    "f8080_verify", REPO_ROOT / "patches" / "ks2-http-fast8080" / "verify_offline.py"
-)
-_f8080 = importlib.util.module_from_spec(_f8080_spec)
-_f8080_spec.loader.exec_module(_f8080)
+import offline_simulator as rp
+from build_release import DAILY_ARCHIVE, DEFAULT_REFERENCE, PATCH_DIR
 
 ADDR_HTTP_HOST_PTR = 0x40D0B7E4
 ADDR_WIFI_READY = 0x40D0B7E8
@@ -70,7 +60,7 @@ class StopSimulation(Exception):
     """Raised by the test harness once all multi-cycle assertions have completed."""
 
 
-class DualRouteArmV7Emulator(_f8080.FullArmV7Emulator):
+class DualRouteArmV7Emulator(rp.FullArmV7Emulator):
     """Extends FullArmV7Emulator with PC-relative register-offset LDR support."""
 
     def _step_arm(self) -> None:
@@ -433,15 +423,23 @@ class SimulatedDualRouteKS2(rp.SimulatedKS2):
         return rp.s32(cpu.call(stage_ptr, (2, arg_base), max_steps=4000000))
 
 
-def load_release_card() -> dict[str, bytes]:
-    subprocess.run([sys.executable, str(PATCH_DIR / "build_release.py")], check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=RELEASE_DIR, check=True, capture_output=True)
-    zip_path = RELEASE_DIR / "ks2-v120-wifi-turbo-v1.0.zip"
-    return rp.load_zip_files(zip_path)
+def load_release_card(reference: Path) -> dict[str, bytes]:
+    with TemporaryDirectory(prefix="ks2-wifi-turbo-verify-") as scratch:
+        subprocess.run(
+            [
+                sys.executable, str(PATCH_DIR / "build_release.py"),
+                "--reference", str(reference), "--out", scratch,
+            ],
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        subprocess.run(
+            ["sha256sum", "-c", "SHA256SUMS"], cwd=scratch, check=True,
+        )
+        return rp.load_zip_files(Path(scratch) / DAILY_ARCHIVE)
 
 
-def test_full_dual_route_multicycle() -> None:
-    card = load_release_card()
+def test_full_dual_route_multicycle(card: dict[str, bytes]) -> None:
     dng_data = bytes((i * 37 + 13) & 0xFF for i in range(150_000))  # 150 KiB > 128 KiB buffer
     jpg_data = bytes((i * 19 + 7) & 0xFF for i in range(42_000))
 
@@ -545,8 +543,7 @@ def test_full_dual_route_multicycle() -> None:
     assert len(sim.active_allocs) == 1       # only K3STAGE's 16 KiB resident payload remains
 
 
-def test_wrong_firmware_aborts_safely() -> None:
-    card = load_release_card()
+def test_wrong_firmware_aborts_safely(card: dict[str, bytes]) -> None:
     sim = SimulatedDualRouteKS2(card, {}, [[]])
     # Corrupt K-S2 1.20 firmware fingerprint
     sim.mem.write_u32(0x405E057C, 0xDEADBEEF)
@@ -557,8 +554,7 @@ def test_wrong_firmware_aborts_safely() -> None:
     assert len(sim.active_allocs) == 0
 
 
-def test_fs_null_frees_allocation() -> None:
-    card = load_release_card()
+def test_fs_null_frees_allocation(card: dict[str, bytes]) -> None:
     sim = SimulatedDualRouteKS2(card, {}, [[]])
     sim.mem.write_u32(ADDR_FS_OBJ_PTR, 0)
     rp.TTLRunner(sim, card["script/startup.ttl"].decode("ascii")).run()
@@ -570,9 +566,19 @@ def test_fs_null_frees_allocation() -> None:
 
 
 def main() -> None:
-    test_full_dual_route_multicycle()
-    test_wrong_firmware_aborts_safely()
-    test_fs_null_frees_allocation()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE)
+    args = parser.parse_args()
+    card = load_release_card(args.reference)
+    assert {name for name in card if not name.endswith("/")} == {
+        "script/startup.ttl",
+        "script/KS2WIFI/STAGE.BIN",
+        "script/KS2WIFI/REG.TXT",
+        "script/KS2WIFI/WIFITURB.BIN",
+    }
+    test_full_dual_route_multicycle(card)
+    test_wrong_firmware_aborts_safely(card)
+    test_fs_null_frees_allocation(card)
     print("OK: K-S2 1.20 Wi-Fi Turbo v1.0 dual-route end-to-end offline verification passed!")
 
 
