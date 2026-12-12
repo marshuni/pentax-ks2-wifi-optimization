@@ -1,0 +1,121 @@
+{
+  "started_at_utc": "2026-12-12T01:23:33.456620+00:00",
+  "host": "192.168.0.1",
+  "photo": "100_1206/IMGP9496.DNG",
+  "runs_per_route": 3,
+  "delay_s": 2.0,
+  "status_before": {
+    "status": "ok",
+    "fw": "K-S2 1.20",
+    "routes": "80+8080",
+    "sessions": 1,
+    "p80_armed": 1,
+    "p80_blk_on": 0,
+    "p8080_files": 0
+  },
+  "port80": {
+    "url": "http://192.168.0.1:80/v1/photos/100_1206/IMGP9496.DNG",
+    "complete": true,
+    "runs": [
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 24.162903,
+        "bytes_per_sec": 892734.0,
+        "content_type": "image/x-adobe-dng",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 1
+      },
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 23.759655,
+        "bytes_per_sec": 907886.0,
+        "content_type": "image/x-adobe-dng",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 2
+      },
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 24.868411,
+        "bytes_per_sec": 867408.0,
+        "content_type": "image/x-adobe-dng",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 3
+      }
+    ],
+    "summary": {
+      "bytes": 21571059,
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "mean_bytes_per_sec": 889342.6666666666,
+      "median_bytes_per_sec": 892734.0,
+      "min_bytes_per_sec": 867408.0,
+      "max_bytes_per_sec": 907886.0,
+      "mean_time_s": 24.263656333333333
+    }
+  },
+  "port8080": {
+    "url": "http://192.168.0.1:8080/v1/photos/100_1206/IMGP9496.DNG",
+    "complete": true,
+    "runs": [
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 20.360869,
+        "bytes_per_sec": 1059437.0,
+        "content_type": "application/octet-stream",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 1
+      },
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 19.861891,
+        "bytes_per_sec": 1086052.0,
+        "content_type": "application/octet-stream",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 2
+      },
+      {
+        "curl_exit": 0,
+        "http_status": 200,
+        "bytes": 21571059,
+        "time_s": 18.294479,
+        "bytes_per_sec": 1179102.0,
+        "content_type": "application/octet-stream",
+        "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+        "run": 3
+      }
+    ],
+    "summary": {
+      "bytes": 21571059,
+      "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+      "mean_bytes_per_sec": 1108197.0,
+      "median_bytes_per_sec": 1086052.0,
+      "min_bytes_per_sec": 1059437.0,
+      "max_bytes_per_sec": 1179102.0,
+      "mean_time_s": 19.505746333333335
+    }
+  },
+  "status_after": {
+    "status": "ok",
+    "fw": "K-S2 1.20",
+    "routes": "80+8080",
+    "sessions": 1,
+    "p80_armed": 1,
+    "p80_blk_on": 0,
+    "p8080_files": 3
+  },
+  "complete": true,
+  "comparison": {
+    "bytes": 21571059,
+    "sha256": "40bfcffc19b7470a1d718cb96a0267ca32eb709d679d2c75b2a2985bf4c6809e",
+    "port8080_vs_port80_mean_percent": 24.60854983530909
+  }
+}
